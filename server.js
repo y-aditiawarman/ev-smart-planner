@@ -23,6 +23,14 @@ const send = (res, code, body, type = 'application/json', extra = {}) => {
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 };
 async function readBody(req) { let d = ''; for await (const c of req) { d += c; if (d.length > 1e5) throw new Error('Body too large'); } return d ? JSON.parse(d) : {}; }
+// Relay an upstream reply as JSON. Non-JSON replies (HTML error pages) become a JSON error naming the service.
+async function relay(res, r, name) {
+  const t = await r.text();
+  try { JSON.parse(t); if (r.ok) return send(res, r.status, t); } catch (e) {}
+  let m = 'HTTP ' + r.status; try { const j = JSON.parse(t); m = (j.error && (j.error.message || j.error)) || j.message || m; } catch (e) { const ti = /<title>([^<]{1,120})/i.exec(t); if (ti) m += ' (' + ti[1].trim() + ')'; }
+  console.error(name + ' failed', r.status, m);
+  return send(res, r.ok ? 502 : r.status, { error: { message: name + ': ' + m } });
+}
 const num = v => { v = Number(v); if (!Number.isFinite(v)) throw new Error('Bad number'); return v; };
 
 async function api(req, res, p, u) {
@@ -32,12 +40,13 @@ async function api(req, res, p, u) {
     const b = await readBody(req);
     const body = { origin: b.origin, destination: b.destination, intermediates: b.intermediates, departureTime: b.departureTime, travelMode: 'DRIVE', routingPreference: 'TRAFFIC_AWARE_OPTIMAL', extraComputations: ['TRAFFIC_ON_POLYLINE', 'TOLLS'], languageCode: 'en-US' };
     const r = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': C.googleServerKey, 'X-Goog-FieldMask': FM_ROUTE }, body: JSON.stringify(body) });
-    return send(res, r.status, await r.text());
+    return relay(res, r, 'Google Routes');
   }
   if (p === '/api/ocm') {
     const q = new URLSearchParams({ output: 'json', compact: 'true', verbose: 'false', maxresults: '80', distanceunit: 'KM', distance: '12', latitude: num(u.searchParams.get('latitude')), longitude: num(u.searchParams.get('longitude')), key: C.openChargeMapKey });
-    const r = await fetch('https://api.openchargemap.org/v3/poi?' + q);
-    return send(res, r.status, await r.text());
+    // OCM sits behind Cloudflare, which rejects Node's default client headers; identify the app like a normal client.
+    const r = await fetch('https://api.openchargemap.org/v3/poi?' + q, { headers: { 'User-Agent': 'EVSmartPlanner/1.0 (+https://github.com/y-aditiawarman/ev-smart-planner)', 'Accept': 'application/json', 'X-API-Key': C.openChargeMapKey || '' } });
+    return relay(res, r, 'Open Charge Map');
   }
   if (p === '/api/places/nearby' && req.method === 'POST') {
     const b = await readBody(req);
@@ -53,8 +62,8 @@ async function api(req, res, p, u) {
     if (typeof b.session === 'string' && /^[\w-]{8,64}$/.test(b.session)) body.sessionToken = b.session;
     if (b.lat != null && b.lng != null) body.locationBias = { circle: { center: { latitude: num(b.lat), longitude: num(b.lng) }, radius: 50000 } };
     const r = await fetch('https://places.googleapis.com/v1/places:autocomplete', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': C.googleServerKey }, body: JSON.stringify(body) });
-    const j = await r.json();
-    if (!r.ok) return send(res, r.status, j);
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const m = (j.error && (j.error.status + ': ' + j.error.message)) || 'HTTP ' + r.status; console.error('Places autocomplete failed', r.status, m); return send(res, r.status, { error: { message: 'Google Places: ' + m } }); }
     return send(res, 200, { list: (j.suggestions || []).filter(x => x.placePrediction).slice(0, 6).map(({ placePrediction: x }) => ({ id: x.placeId, main: (x.structuredFormat && x.structuredFormat.mainText || x.text || {}).text || '', sec: (x.structuredFormat && x.structuredFormat.secondaryText || {}).text || '' })) });
   }
   if (p === '/api/places/point') { // location of a chosen suggestion

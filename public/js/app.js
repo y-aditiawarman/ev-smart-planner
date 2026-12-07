@@ -20,7 +20,7 @@ const lbl=i=>i==0?'Start':i==wps.length-1?'Destination':'Stop '+i;
 const tok=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2,12);
 const bias=()=>ME?{lat:ME.lat,lng:ME.lng}:map&&map.getZoom()>=8?{lat:map.getCenter().lat(),lng:map.getCenter().lng()}:{};
 const placeName=p=>p&&p.displayName&&p.displayName.text;
-async function getPoint(id,sess){const j=await(await fetch('/api/places/point?id='+encodeURIComponent(id)+(sess?'&session='+encodeURIComponent(sess):''))).json();if(!j.place||!j.place.location)throw new Error('Place has no location');return j.place}
+async function getPoint(id,sess){const j=await rj(await fetch('/api/places/point?id='+encodeURIComponent(id)+(sess?'&session='+encodeURIComponent(sess):'')));if(!j.place||!j.place.location)throw new Error('Place has no location');return j.place}
 function rRows(){const box=$('#wps');box.innerHTML='';wps.forEach((w,i)=>{const r=document.createElement('div');r.className='row';
 r.innerHTML=`<span class="tag">${lbl(i)}</span><div class="acw"><input type="search" enterkeyhint="search" autocomplete="off" aria-label="${lbl(i)}" placeholder="${i==0?'Search start or use your location':'Search a place'}" value="${w?esc(w.n):''}"><ul class="sug" role="listbox" hidden></ul></div>
 <div class="rb">${i==0?'<button class="me" aria-label="Use my location" title="Use my location"><i class="bi bi-crosshair"></i></button>':''}<button class="pk${PICK===i?' on':''}" aria-label="Pick on map" title="Pick on map"><i class="bi bi-geo-alt"></i></button><button class="rm" aria-label="Remove" title="Remove" ${wps.length>2?'':'disabled'}><i class="bi bi-x-lg"></i></button></div>${i==0&&LOCST?`<small class="mu">${esc(LOCST)}</small>`:''}`;
@@ -34,7 +34,7 @@ const show=()=>{ul.innerHTML=items.length?items.map((x,k)=>`<li role="option" da
 const choose=async x=>{close();clearTimeout(t);seq++;inp.value=x.main;const s=sess;sess=null;
 try{const p=await getPoint(x.id,s);setWp(i,{id:p.id,n:placeName(p)||x.main,lat:p.location.latitude,lng:p.location.longitude})}catch(e){inp.value=wps[i]?wps[i].n:'';$('#st').innerHTML='<span class="er">Could not load that place. Try again.</span>'}};
 inp.addEventListener('input',()=>{clearTimeout(t);const q=inp.value.trim();if(q.length<2){items=[];seq++;close();return}
-t=setTimeout(async()=>{sess=sess||tok();const n=++seq;try{const j=await jpost('/api/places/autocomplete',{q,session:sess,...bias()});if(n!=seq)return;items=j.list||[];sel=-1;show()}catch(e){if(n==seq){items=[];ul.innerHTML='<li class="none">Search failed. Try again.</li>';ul.hidden=false}}},250)});
+t=setTimeout(async()=>{sess=sess||tok();const n=++seq;try{const j=await jpost('/api/places/autocomplete',{q,session:sess,...bias()});if(n!=seq)return;items=j.list||[];sel=-1;show()}catch(e){if(n==seq){items=[];ul.innerHTML='<li class="none">Search failed: '+esc(e.message)+'</li>';ul.hidden=false}}},250)});
 inp.addEventListener('keydown',e=>{if(ul.hidden||!items.length){if(e.key=='Escape')close();return}
 if(e.key=='ArrowDown'||e.key=='ArrowUp'){e.preventDefault();sel=(sel+(e.key=='ArrowDown'?1:items.length-1))%items.length;show()}else if(e.key=='Enter'){e.preventDefault();choose(items[Math.max(sel,0)])}else if(e.key=='Escape')close()});
 ul.addEventListener('pointerdown',e=>{const li=e.target.closest('li[data-k]');if(li){e.preventDefault();choose(items[+li.dataset.k])}});
@@ -70,7 +70,7 @@ const setF=o=>$$('[data-k]').forEach(e=>{if(o[e.dataset.k]!=null){if(e.type=='ch
 /* ---------- routing and traffic ---------- */
 async function getRoute(o){const pt=w=>({location:{latLng:{latitude:w.lat,longitude:w.lng}}});let d=new Date(o.dep||Date.now());const dm=d.getHours()*60+d.getMinutes();if(d<Date.now()+60000)d=new Date(Date.now()+120000);
 const r=await fetch('/api/routes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({origin:pt(wps[0]),destination:pt(wps[wps.length-1]),intermediates:wps.slice(1,-1).map(pt),travelMode:'DRIVE',routingPreference:'TRAFFIC_AWARE_OPTIMAL',departureTime:d.toISOString(),extraComputations:['TRAFFIC_ON_POLYLINE','TOLLS'],languageCode:'en-US'})});
-const j=await r.json();if(!j.routes||!j.routes[0])throw new Error(j.error?j.error.message:'No route found');j.routes[0].dm=dm;return j.routes[0]}
+const j=await rj(r);if(!j.routes||!j.routes[0])throw new Error(j.error?j.error.message:'No route found');j.routes[0].dm=dm;return j.routes[0]}
 function decode(s){let i=0,la=0,lo=0,o=[];while(i<s.length){for(const k of[0,1]){let b,sh=0,r=0;do{b=s.charCodeAt(i++)-63;r|=(b&31)<<sh;sh+=5}while(b>=32);const v=r&1?~(r>>1):r>>1;k?lo+=v:la+=v}o.push([la/1e5,lo/1e5])}return o}
 const sec=s=>parseFloat(s)||0;
 function consAt(v,s,o){if(o.avg||!v.tbl.length)return v.avg;const t=v.tbl;if(s<=t[0][0])return t[0][1];if(s>=t[t.length-1][0])return t[t.length-1][1];for(let i=1;i<t.length;i++)if(s<=t[i][0]){const a=t[i-1],b=t[i];return a[1]+(b[1]-a[1])*(s-a[0])/(b[0]-a[0])}}
@@ -87,8 +87,9 @@ function pointAt(M,x){let i=M.cd.findIndex(c=>c>=x);return M.pts[i<0?M.pts.lengt
 /* ---------- chargers (Open Charge Map) ---------- */
 const CT={33:'CCS2',2:'CHAdeMO',25:'Type2',1036:'Type2'};
 async function fetchChargers(M){const sm=[];for(let x=0;x<M.D+1;x+=35)sm.push(pointAt(M,Math.min(x,M.D)));const seen=new Map();let n=0;
-const one=async p=>{const r=await fetch(`/api/ocm?latitude=${p[0]}&longitude=${p[1]}`);const j=await r.json();$('#st').textContent='Loading chargers '+(++n)+'/'+sm.length;(j||[]).forEach(c=>{if(seen.has(c.ID)||(c.StatusType&&c.StatusType.IsOperational===false))return;const a=c.AddressInfo,cn=(c.Connections||[]).map(x=>({t:CT[x.ConnectionTypeID],kw:x.PowerKW||0,q:x.Quantity||1})).filter(x=>x.t&&x.kw>0);if(!cn.length)return;seen.set(c.ID,{id:c.ID,n:a.Title,op:c.OperatorInfo&&c.OperatorInfo.Title,lat:a.Latitude,lng:a.Longitude,cn})})};
-for(let i=0;i<sm.length;i+=6)await Promise.all(sm.slice(i,i+6).map(one));
+let bad=0,lastErr=null;const one=async p=>{let j;try{j=await rj(await fetch(`/api/ocm?latitude=${p[0]}&longitude=${p[1]}`))}catch(e){bad++;lastErr=e;return}if(!Array.isArray(j))return;$('#st').textContent='Loading chargers '+(++n)+'/'+sm.length;(j||[]).forEach(c=>{if(seen.has(c.ID)||(c.StatusType&&c.StatusType.IsOperational===false))return;const a=c.AddressInfo,cn=(c.Connections||[]).map(x=>({t:CT[x.ConnectionTypeID],kw:x.PowerKW||0,q:x.Quantity||1})).filter(x=>x.t&&x.kw>0);if(!cn.length)return;seen.set(c.ID,{id:c.ID,n:a.Title,op:c.OperatorInfo&&c.OperatorInfo.Title,lat:a.Latitude,lng:a.Longitude,cn})})};
+for(let i=0;i<sm.length;i+=3)await Promise.all(sm.slice(i,i+3).map(one));
+if(bad==sm.length)throw new Error('Could not load chargers. '+lastErr.message);
 const out=[];seen.forEach(c=>{const k=Math.cos(c.lat*R)*111.32;let b=1e9,bi=0;for(let i=0;i<M.pts.length;i+=1){const d=Math.hypot((M.pts[i][1]-c.lng)*k,(M.pts[i][0]-c.lat)*110.57);if(d<b){b=d;bi=i}}if(b<=6){c.ch=M.cd[bi];c.off=b;out.push(c)}});return out}
 
 /* ---------- planner ---------- */
@@ -148,7 +149,8 @@ function chart(P,M,amin){const W=360,H=130,x=c=>12+c/M.D*(W-24),y=s=>H-12-s/100*
 return`<svg class="ch" viewBox="0 0 ${W} ${H}" role="img" aria-label="Battery level along the route"><line x1="12" x2="${W-12}" y1="${y(amin)}" y2="${y(amin)}" stroke="var(--wr)" stroke-dasharray="4 3"/><polyline fill="none" stroke="var(--ac)" stroke-width="2.5" points="${p.map(q=>x(q[0]).toFixed(1)+','+y(q[1]).toFixed(1)).join(' ')}"/><text x="14" y="12" font-size="10" fill="var(--mu)">Battery % by distance</text></svg>`}
 const wait=ms=>new Promise(r=>setTimeout(r,ms)),guest=()=>!USER||USER.provider=='guest';
 async function busy(b,fn){if(b.disabled)return;const old=b.innerHTML;b.disabled=true;b.innerHTML='<i class="bi bi-arrow-repeat spin"></i> '+(b.dataset.busy||'Working…');try{await fn()}finally{b.disabled=false;b.innerHTML=old}}
-async function jpost(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}
+async function rj(r){const t=await r.text();let j;try{j=JSON.parse(t)}catch(e){throw new Error('Server returned HTTP '+r.status+' instead of data. Try again in a minute.')}if(!r.ok)throw new Error((j&&j.error&&(j.error.message||j.error))||'HTTP '+r.status);return j}
+async function jpost(u,b){return rj(await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}))}
 async function nearby(c){const k=c.lat+','+c.lng;if(GC[k]===undefined)GC[k]=(await jpost('/api/places/nearby',{lat:c.lat,lng:c.lng})).place||null;return GC[k]}
 const evSum=p=>{let a=0,n=0,x=0;((p&&p.evChargeOptions&&p.evChargeOptions.connectorAggregation)||[]).forEach(c=>{n+=c.count||0;a+=c.availableCount||0;x+=c.outOfServiceCount||0});return n?{a,n,x}:null};
 async function avail(i){const s=ST.P.stops[i],el=$('#av'+i);try{delete GC[s.c.lat+','+s.c.lng];const p=await nearby(s.c),e=evSum(p);el.innerHTML=e?`<i class="bi bi-check-circle-fill ok"></i> ${esc(p.displayName.text)}: ${e.a} of ${e.n} connectors available`+(e.x?`, ${e.x} out of service`:''):'No live availability data for this site.'}catch(err){el.textContent='Availability check failed.'}}
