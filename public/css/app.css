@@ -19,8 +19,18 @@ button.p{background:var(--ac);border-color:var(--ac);color:var(--bg);font-weight
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
 .g{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
 .bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.bar .p{flex:1}
-.row{display:grid;grid-template-columns:48px 1fr 36px;gap:6px;align-items:center;margin-bottom:8px}
-.row small{grid-column:2;color:var(--mu);margin-top:-4px}.tag{font-size:12px;color:var(--mu)}
+.row{display:grid;grid-template-columns:76px 1fr auto;gap:6px;align-items:center;margin-bottom:8px}
+.row .tag{font-size:12px;font-weight:700;color:var(--mu)}.row>small{grid-column:2/-1;font-size:12px;margin-top:-2px}
+.rb{display:flex;gap:4px}.rb button{padding:8px 9px;line-height:1}.rb button i{margin:0}.rb button.on{background:var(--ac);border-color:var(--ac);color:var(--bg)}
+.acw{position:relative;min-width:0}
+.sug{position:absolute;z-index:20;left:0;right:0;top:calc(100% + 4px);margin:0;padding:4px 0;list-style:none;background:var(--cd);border:1px solid var(--bd);border-radius:8px;box-shadow:0 6px 18px #0003;max-height:50dvh;overflow:auto}
+.sug li{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;cursor:pointer}.sug li i{color:var(--mu);margin-top:2px}
+.sug li span{min-width:0}.sug li b{display:block;font-weight:600}.sug li small{display:block;color:var(--mu);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sug li.on,.sug li[data-k]:hover{background:var(--bg)}.sug li.none{color:var(--mu);cursor:default}
+#pickbar{display:flex;gap:8px;align-items:center;padding:6px 12px;background:var(--ac);color:var(--bg);font-size:13px;font-weight:600}#pickbar[hidden]{display:none}#pickbar span{flex:1}
+#pickbar button{padding:4px 10px;font-size:13px}
+body.picking #map{flex-basis:50dvh}
+.tag{font-size:12px;color:var(--mu)}
 gmp-place-autocomplete{width:100%}
 .mu{color:var(--mu);font-size:12px}.er{color:var(--er)}.wn{background:color-mix(in srgb,var(--wr) 15%,transparent);color:var(--wr);padding:8px 10px;border-radius:8px;margin:6px 0;font-size:13px}
 .sum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
