@@ -88,7 +88,7 @@ function pointAt(M,x){let i=M.cd.findIndex(c=>c>=x);return M.pts[i<0?M.pts.lengt
 const CT={33:'CCS2',2:'CHAdeMO',25:'Type2',1036:'Type2'};
 async function fetchChargers(M){const sm=[];for(let x=0;x<M.D+1;x+=35)sm.push(pointAt(M,Math.min(x,M.D)));const seen=new Map();let n=0;
 let bad=0,lastErr=null;const one=async p=>{let j;try{j=await rj(await fetch(`/api/ocm?latitude=${p[0]}&longitude=${p[1]}`))}catch(e){bad++;lastErr=e;return}if(!Array.isArray(j))return;$('#st').textContent='Loading chargers '+(++n)+'/'+sm.length;(j||[]).forEach(c=>{if(seen.has(c.ID)||(c.StatusType&&c.StatusType.IsOperational===false))return;const a=c.AddressInfo,cn=(c.Connections||[]).map(x=>({t:CT[x.ConnectionTypeID],kw:x.PowerKW||0,q:x.Quantity||1})).filter(x=>x.t&&x.kw>0);if(!cn.length)return;seen.set(c.ID,{id:c.ID,n:a.Title,op:c.OperatorInfo&&c.OperatorInfo.Title,lat:a.Latitude,lng:a.Longitude,cn})})};
-for(let i=0;i<sm.length;i+=6)await Promise.all(sm.slice(i,i+6).map(one));
+for(let i=0;i<sm.length;i+=3)await Promise.all(sm.slice(i,i+3).map(one));
 if(bad==sm.length)throw new Error('Could not load chargers. '+lastErr.message);
 const out=[];seen.forEach(c=>{const k=Math.cos(c.lat*R)*111.32;let b=1e9,bi=0;for(let i=0;i<M.pts.length;i+=1){const d=Math.hypot((M.pts[i][1]-c.lng)*k,(M.pts[i][0]-c.lat)*110.57);if(d<b){b=d;bi=i}}if(b<=6){c.ch=M.cd[bi];c.off=b;out.push(c)}});return out}
 

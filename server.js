@@ -44,7 +44,8 @@ async function api(req, res, p, u) {
   }
   if (p === '/api/ocm') {
     const q = new URLSearchParams({ output: 'json', compact: 'true', verbose: 'false', maxresults: '80', distanceunit: 'KM', distance: '12', latitude: num(u.searchParams.get('latitude')), longitude: num(u.searchParams.get('longitude')), key: C.openChargeMapKey });
-    const r = await fetch('https://api.openchargemap.org/v3/poi?' + q);
+    // OCM sits behind Cloudflare, which rejects Node's default client headers; identify the app like a normal client.
+    const r = await fetch('https://api.openchargemap.org/v3/poi?' + q, { headers: { 'User-Agent': 'EVSmartPlanner/1.0 (+https://github.com/y-aditiawarman/ev-smart-planner)', 'Accept': 'application/json', 'X-API-Key': C.openChargeMapKey || '' } });
     return relay(res, r, 'Open Charge Map');
   }
   if (p === '/api/places/nearby' && req.method === 'POST') {
