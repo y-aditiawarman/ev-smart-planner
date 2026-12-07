@@ -3,7 +3,7 @@ services:
     name: ev-smart-planner
     runtime: node
     plan: free
-    buildCommand: "true"
+    buildCommand: npm install
     startCommand: node server.js
     healthCheckPath: /
     envVars:
@@ -20,4 +20,6 @@ services:
       - key: GOOGLE_OAUTH_CLIENT_ID
         sync: false
       - key: FACEBOOK_APP_ID
+        sync: false
+      - key: DATABASE_URL
         sync: false

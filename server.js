@@ -2,6 +2,7 @@
 // Serves ./public and proxies Google Routes, Google Places and Open Charge Map,
 // so secret API keys stay in config.json on the server and never reach the browser.
 const http = require('http'), fs = require('fs'), path = require('path');
+const store = require('./store');
 // Config: config.json if present, then environment variables override it (used on Render and other hosts).
 const CF = process.env.EV_CONFIG || path.join(__dirname, 'config.json');
 const C = fs.existsSync(CF) ? JSON.parse(fs.readFileSync(CF, 'utf8')) : {};
@@ -22,7 +23,7 @@ const send = (res, code, body, type = 'application/json', extra = {}) => {
   res.writeHead(code, { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff', ...extra });
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 };
-async function readBody(req) { let d = ''; for await (const c of req) { d += c; if (d.length > 1e5) throw new Error('Body too large'); } return d ? JSON.parse(d) : {}; }
+async function readBody(req, max = 1e5) { let d = ''; for await (const c of req) { d += c; if (d.length > max) throw new Error('Body too large'); } return d ? JSON.parse(d) : {}; }
 // Relay an upstream reply as JSON. Non-JSON replies (HTML error pages) become a JSON error naming the service.
 async function relay(res, r, name) {
   const t = await r.text();
@@ -33,7 +34,55 @@ async function relay(res, r, name) {
 }
 const num = v => { v = Number(v); if (!Number.isFinite(v)) throw new Error('Bad number'); return v; };
 
+// ---------- sign-in: verify the provider's token on the server, then issue a 1-day session cookie ----------
+const cookies = req => Object.fromEntries((req.headers.cookie || '').split(';').map(c => c.trim().split('=')).filter(a => a[0]).map(([k, ...v]) => [k, v.join('=')]));
+const secure = req => TRUST_PROXY ? (req.headers['x-forwarded-proto'] || '').startsWith('https') : !!req.socket.encrypted;
+const cookie = (req, v, age) => 'evs=' + v + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + age + (secure(req) ? '; Secure' : '');
+const sessionUser = async req => store.verify(cookies(req).evs);
+function signinError(m) { const e = new Error(m); e.status = 401; return e; }
+async function googleUser(tok) {
+  if (!C.googleOAuthClientId) throw signinError('Google sign-in is not configured on the server.');
+  const ti = await (await fetch('https://oauth2.googleapis.com/tokeninfo?access_token=' + encodeURIComponent(tok))).json().catch(() => ({}));
+  if (ti.error || (ti.aud !== C.googleOAuthClientId && ti.azp !== C.googleOAuthClientId)) throw signinError('Google sign-in could not be verified.');
+  const j = await (await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: 'Bearer ' + tok } })).json().catch(() => ({}));
+  if (!j.sub || j.sub !== ti.sub) throw signinError('Google sign-in could not be verified.');
+  return { provider: 'google', id: j.sub, name: j.name || j.email || 'Google user', email: j.email || '', pic: j.picture || '' };
+}
+async function facebookUser(tok) {
+  if (!C.facebookAppId) throw signinError('Facebook sign-in is not configured on the server.');
+  const t = encodeURIComponent(tok), app = await (await fetch('https://graph.facebook.com/app?access_token=' + t)).json().catch(() => ({}));
+  if (String(app.id) !== String(C.facebookAppId)) throw signinError('Facebook sign-in could not be verified.');
+  const j = await (await fetch('https://graph.facebook.com/me?fields=id,name,email,picture.width(96)&access_token=' + t)).json().catch(() => ({}));
+  if (!j.id) throw signinError('Facebook sign-in could not be verified.');
+  return { provider: 'facebook', id: j.id, name: j.name || 'Facebook user', email: j.email || '', pic: (j.picture && j.picture.data && j.picture.data.url) || '' };
+}
+
 async function api(req, res, p, u) {
+  if (p === '/api/session') return send(res, 200, { user: await sessionUser(req), durable: store.durable() });
+  if (p === '/api/login' && req.method === 'POST') {
+    const b = await readBody(req);
+    let user;
+    if (b.provider === 'guest') user = { provider: 'guest', id: 'guest', name: 'Guest' };
+    else if (b.provider === 'google') user = await googleUser(String(b.token || ''));
+    else if (b.provider === 'facebook') user = await facebookUser(String(b.token || ''));
+    else return send(res, 400, { error: 'Unknown sign-in method' });
+    return send(res, 200, { user }, 'application/json', { 'Set-Cookie': cookie(req, await store.sign(user), store.DAY / 1000) });
+  }
+  if (p === '/api/logout' && req.method === 'POST') return send(res, 200, { ok: true }, 'application/json', { 'Set-Cookie': cookie(req, '', 0) });
+  const dm = /^\/api\/data\/(vehicles|trips)$/.exec(p);
+  if (dm) { // per-user saved vehicles and trips; guests have none
+    const user = await sessionUser(req);
+    if (!user) return send(res, 401, { error: 'Your session has ended. Sign in again.' });
+    if (user.provider === 'guest') return send(res, 403, { error: 'Sign in with Google to save.' });
+    const k = 'user:' + user.provider + ':' + user.id + ':' + dm[1];
+    if (req.method === 'GET') return send(res, 200, { list: (await store.get(k)) || [] });
+    if (req.method === 'PUT') {
+      const b = await readBody(req, 1e6);
+      if (!Array.isArray(b.list) || b.list.length > 200) return send(res, 400, { error: 'Bad list' });
+      await store.set(k, b.list);
+      return send(res, 200, { ok: true });
+    }
+  }
   if (p === '/api/public-config') // browser-safe identifiers only (the Maps key must be referrer-restricted)
     return send(res, 200, { mapsKey: C.googleMapsBrowserKey || '', googleClientId: C.googleOAuthClientId || '', facebookAppId: C.facebookAppId || '' });
   if (p === '/api/routes' && req.method === 'POST') {
@@ -101,11 +150,12 @@ http.createServer(async (req, res) => {
   try {
     const u = new URL(req.url, 'http://localhost'), p = decodeURIComponent(u.pathname);
     if (p.startsWith('/api/')) {
-      if (limited(clientIp(req))) return send(res, 429, { error: 'Too many requests' });
+      if (p !== '/api/session' && p !== '/api/public-config' && limited(clientIp(req))) return send(res, 429, { error: 'Too many requests' });
       return await api(req, res, p, u);
     }
     const f = path.normalize(path.join(PUB, p === '/' ? 'index.html' : p)); // static files only from ./public
     if (!f.startsWith(PUB + path.sep) || !fs.existsSync(f) || !fs.statSync(f).isFile()) return send(res, 404, 'Not found', 'text/plain');
     return send(res, 200, fs.readFileSync(f), MIME[path.extname(f)] || 'application/octet-stream');
-  } catch (e) { console.error(e.message); send(res, 500, { error: 'Server error' }); }
+  } catch (e) { console.error(e.message); send(res, e.status || 500, { error: e.status ? e.message : 'Server error' }); }
 }).listen(C.port || 3000, C.host || '127.0.0.1', () => console.log('EV Smart Planner on http://' + (C.host || '127.0.0.1') + ':' + (C.port || 3000)));
+store.init().catch(e => console.error('Storage not ready:', e.message));

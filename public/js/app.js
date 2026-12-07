@@ -10,7 +10,7 @@ const DV={n:'Example EV 60 kWh',bat:60,rng:400,avg:15,dc:100,ac:11,tbl:[[60,12],
 $$('#nav button').forEach(b=>b.onclick=()=>{$$('#nav button').forEach(x=>x.classList.toggle('on',x==b));$$('.tab').forEach(t=>t.classList.toggle('on',t.id=='t-'+b.dataset.t))});
 
 /* ---------- Google Maps loading and place search ---------- */
-let PICK=null,ME=null,LOCST='';
+let PICK=null,ME=null,LOCST='',RESTORE=null;
 function loadMaps(){if(mapP)return mapP;
 mapP=new Promise((res,rej)=>{window.__gm=res;const s=document.createElement('script');s.src='https://maps.googleapis.com/maps/api/js?key='+encodeURIComponent(CFG.mapsKey)+'&v=weekly&loading=async&callback=__gm';s.onerror=()=>rej(new Error('Google Maps failed to load'));document.head.appendChild(s)})
 .then(async()=>{const m=await google.maps.importLibrary('maps'),k=await google.maps.importLibrary('marker');gm={Map:m.Map,Poly:m.Polyline,AM:k.AdvancedMarkerElement};map=new gm.Map($('#map'),{center:ME||{lat:-2.5,lng:118},zoom:ME?12:5,mapId:'DEMO_MAP_ID',disableDefaultUI:true,zoomControl:true,gestureHandling:'greedy',clickableIcons:true});
@@ -41,7 +41,7 @@ ul.addEventListener('pointerdown',e=>{const li=e.target.closest('li[data-k]');if
 inp.addEventListener('focus',()=>inp.select());
 inp.addEventListener('blur',()=>setTimeout(()=>{close();if(wps[i]&&document.activeElement!=inp)inp.value=wps[i].n},200))}
 function setWp(i,w){wps[i]=w;if(i==0)LOCST='';changed()}
-function changed(){$('#res').innerHTML='';$('#st').textContent='';ST={};rRows();drawPts()}
+function changed(){RESTORE=null;$('#res').innerHTML='';$('#st').textContent='';ST={};rRows();drawPts()}
 function addVia(){wps.splice(wps.length-1,0,null);rRows();const r=$$('#wps .row')[wps.length-2];if(r)r.querySelector('input').focus()}
 function startPick(i){if(PICK===i)return stopPick();PICK=i;rRows();$('#pickbar').hidden=false;$('#pickbar span').textContent='Tap the map to set '+lbl(i).toLowerCase()+'.';document.body.classList.add('picking');loadMaps().catch(e=>$('#st').textContent=e.message);$('#map').scrollIntoView({block:'nearest'})}
 function stopPick(){PICK=null;$('#pickbar').hidden=true;document.body.classList.remove('picking');rRows()}
@@ -98,7 +98,7 @@ function runPlan(o,v){const M=ST.M,bat=v.bat,s0=+o.s0,E=x=>at(M,M.E,x),T=x=>at(M
 const cs=[];ST.C.forEach(c=>{if(EX.has(c.id))return;const k=c.cn.filter(x=>types.includes(x.t)&&x.kw>=mkw);if(!k.length)return;const b=k.reduce((a,x)=>x.kw>a.kw?x:a,k[0]);cs.push({...c,kw:Math.min(b.kw,b.t=='Type2'?v.ac:v.dc),t:b.t,k:k.reduce((s,x)=>s+x.q,0)})});
 cs.sort((a,b)=>a.ch-b.ch);const nodes=[{ch:0},...cs,{ch:M.D,dest:1}],N=nodes.length,amin=+o.amin,dmin=+o.dmin,cap=o.mode=='m'?+o.capm:+o.cap;
 const rs=n=>n.dest?dmin:(OV[n.id]&&OV[n.id].a!=null?OV[n.id].a:amin);
-const W=wins.filter(w=>w.f&&w.t).map(w=>{let f=tm(w.f),t=tm(w.t);if(t<M.dm){f+=1440;t+=1440}return{l:w.l,f,t,m:w.m||0}}),PN=[...PIN].slice(0,4),MM=1<<(W.length+PN.length);
+const W=wins.filter(w=>w.f&&w.t).map(w=>{let f=tm(w.f),t=tm(w.t);if(t<M.dm){f+=1440;t+=1440}return{l:w.l,f,t,m:w.m||0}}),PN=[...PIN].slice(0,6),MM=1<<(W.length+PN.length);
 const best=Array.from({length:N},()=>new Array(MM).fill(null)),better=(a,b)=>!b||(o.mode=='m'?(a.stops<b.stops||(a.stops==b.stops&&a.a<b.a)):a.a<b.a);
 best[0][0]={j:0,a:M.dm,soc:s0,mask:0,stops:0,prev:null};
 for(let j=0;j<N-1;j++)for(let m=0;m<MM;m++){const L=best[j][m];if(!L)continue;let m2=m,dw=0,nw=[];
@@ -120,7 +120,8 @@ const un=W.filter((w,i)=>!(F.mask>>i&1)&&w.f<F.a).length;return{stops,fin:F.a,fs
 async function plan(){const o=getF();$('#res').innerHTML='';try{
 if(wps.some(w=>!w))throw new Error('Choose a start, destination and every stop: search a place or pick it on the map.');
 const v=vs[vi];$('#st').textContent='Getting route and traffic…';await loadMaps();
-const rt=await getRoute(o);ST={rt,M:buildModel(rt,o,v)};ST.M.dm=rt.dm;$('#st').textContent='Loading chargers…';ST.C=await fetchChargers(ST.M);$('#st').textContent='';OV={};EX=new Set();PIN=new Set();replan()}catch(e){$('#st').innerHTML='<span class="er">'+esc(e.message)+'</span>'}}
+const rt=await getRoute(o);ST={rt,M:buildModel(rt,o,v)};ST.M.dm=rt.dm;$('#st').textContent='Loading chargers…';ST.C=await fetchChargers(ST.M);$('#st').textContent='';OV={};EX=new Set();PIN=new Set();
+const R0=RESTORE;RESTORE=null;if(R0){const ids=new Set(ST.C.map(c=>c.id));(R0.ex||[]).forEach(id=>ids.has(id)&&EX.add(id));(R0.pin||[]).forEach(id=>ids.has(id)&&!EX.has(id)&&PIN.add(id));Object.entries(R0.ov||{}).forEach(([id,x])=>{if(ids.has(+id))OV[id]=x})}replan()}catch(e){$('#st').innerHTML='<span class="er">'+esc(e.message)+'</span>'}}
 function replan(){const o=getF(),v=vs[vi];ST.P=runPlan(o,v);render(o,v)}
 function toll(rt,D,o){const t=(rt.travelAdvisory||{}).tollInfo;if(t&&t.estimatedPrice){const x=t.estimatedPrice.find(p=>p.currencyCode=='IDR');if(x)return{v:+(x.units||0)+(x.nanos||0)/1e9,g:1}}return{v:D*(+o.toll||0),g:0}}
 function render(o,v){const P=ST.P,M=ST.M;
@@ -175,30 +176,45 @@ const la=path.map(p=>p.lat),lo=path.map(p=>p.lng);map.fitBounds({north:Math.max(
 function openGM(){const f=w=>w.lat+','+w.lng,M=ST.M,via=wps.slice(1,-1).map((w,i)=>({ch:M.legCh[i],p:f(w)})).concat(ST.P.stops.map(s=>({ch:s.c.ch,p:s.c.lat+','+s.c.lng}))).sort((a,b)=>a.ch-b.ch).map(x=>x.p);
 const u='https://www.google.com/maps/dir/?api=1&travelmode=driving&origin='+f(wps[0])+'&destination='+f(wps[wps.length-1])+(via.length?'&waypoints='+encodeURIComponent(via.slice(0,9).join('|')):'');if(via.length>9)alert('Google Maps links accept 9 waypoints; the last '+(via.length-9)+' were left out.');window.open(u,'_blank')}
 
-/* ---------- saved trips ---------- */
-function saveTrip(){if(guest())return;if(wps.some(w=>!w)){alert('Choose all route points first.');return}const n=$('#tn').value.trim()||wps[0].n+' → '+wps[wps.length-1].n;const t=uld('evtrips',[]);t.unshift({id:Date.now(),n,wps,wins,form:getF(),veh:vs[vi].n,ov:OV,ex:[...EX],plan:ST.P?{arr:fm(ST.P.fin),stops:ST.P.stops.length}:null});usv('evtrips',t);$('#tn').value='';rT()}
-function rT(){if(guest()){$('#trips').innerHTML='<div class="wn"><i class="bi bi-lock-fill"></i> Sign in with Google or Facebook to save trips and vehicle profiles.</div>';return}const t=uld('evtrips',[]);$('#trips').innerHTML=t.length?t.map(x=>`<div class="k"><span><b>${esc(x.n)}</b><br><small class="mu">${esc(x.wps[0].n)} → ${esc(x.wps[x.wps.length-1].n)}${x.plan?' · '+x.plan.stops+' stops, arrive '+x.plan.arr:''}</small></span><button onclick="loadTrip(${x.id})">Load</button><button aria-label="Delete" onclick="delTrip(${x.id})">×</button></div>`).join(''):'<p class="mu">No saved trips yet. Plan a trip, then save it here.</p>'}
-function loadTrip(id){const x=uld('evtrips',[]).find(t=>t.id==id);if(!x)return;wps=x.wps;wins=x.wins;setF(x.form);const i=vs.findIndex(v=>v.n==x.veh);if(i>=0)vi=i;rV();rW();rRows();drawPts();document.querySelector('[data-t=route]').click();$('#st').textContent='Loaded "'+x.n+'". Press Plan trip to recalculate with current traffic.'}
+/* ---------- saved trips: every route point, the charging stops, and the choices made on them ---------- */
+function saveTrip(){if(guest())return;if(wps.some(w=>!w)){alert('Choose all route points first.');return}const n=$('#tn').value.trim()||wps[0].n+' → '+wps[wps.length-1].n,P=ST.P&&!ST.P.err?ST.P:null;
+const chg=P?P.stops.map(s=>({id:s.c.id,n:s.c.n,op:s.c.op||'',lat:s.c.lat,lng:s.c.lng,km:Math.round(s.c.ch),arr:fm(s.arr),as:Math.round(s.as),tgt:Math.round(s.tgt)})):[];
+const t=uld('evtrips',[]);t.unshift({id:Date.now(),n,wps:wps.map(w=>({...w})),wins:wins.map(w=>({...w})),form:getF(),veh:vs[vi].n,ov:OV,ex:[...EX],pin:[...PIN],chg,plan:P?{arr:fm(P.fin),stops:P.stops.length}:null});usv('evtrips',t.slice(0,100));$('#tn').value='';rT();
+$('#st').textContent='Saved "'+n+'" with '+wps.length+' route points'+(chg.length?' and '+chg.length+' charging stop(s)':'')+'.'}
+function rT(){if(guest()){$('#trips').innerHTML='<div class="wn"><i class="bi bi-lock-fill"></i> Sign in with Google or Facebook to save trips and vehicle profiles.</div>';return}const t=uld('evtrips',[]);
+$('#trips').innerHTML=t.length?t.map(x=>`<div class="k"><span><b>${esc(x.n)}</b><small class="mu chain"><i class="bi bi-signpost-split"></i>${x.wps.map(w=>esc(w.n)).join(' → ')}</small>${(x.chg||[]).length?`<small class="mu chain"><i class="bi bi-ev-station-fill"></i>${x.chg.map(c=>esc(c.arr+' '+c.n)).join(' · ')}</small>`:''}${x.plan?`<small class="mu chain">${x.plan.stops} charging stop(s), arrive ${x.plan.arr}</small>`:''}</span><button onclick="busy(this,()=>loadTrip(${x.id}))" data-busy="Loading…">Load</button><button aria-label="Delete" onclick="delTrip(${x.id})">×</button></div>`).join(''):'<p class="mu">No saved trips yet. Plan a trip, then save it here.</p>'}
+async function loadTrip(id){const x=uld('evtrips',[]).find(t=>t.id==id);if(!x)return;if(PICK!=null)stopPick();wps=x.wps.map(w=>({...w}));wins=(x.wins||[]).map(w=>({...w}));const dep=$('#dep').value;setF(x.form||{});$('#dep').value=dep;
+const i=vs.findIndex(v=>v.n==x.veh);if(i>=0)vi=i;rV();rW();changed();RESTORE={ex:x.ex||[],pin:[...new Set([...(x.pin||[]),...(x.chg||[]).map(c=>c.id)])],ov:x.ov||{}};
+document.querySelector('[data-t=route]').click();await plan();if(!$('#st').querySelector('.er'))$('#st').textContent='Loaded "'+x.n+'" with its '+wps.length+' route points'+((x.chg||[]).length?' and saved charging stops':'')+', recalculated for the departure time above.'}
 function delTrip(id){usv('evtrips',uld('evtrips',[]).filter(t=>t.id!=id));rT()}
 
 /* ---------- init ---------- */
-const uk=k=>'evu:'+USER.provider+':'+USER.id+':'+k,usv=(k,v)=>{if(!guest())sv(uk(k),v)},uld=(k,d)=>guest()?d:ld(uk(k),d);
+// Signed-in users' vehicles and trips live on the server (durable storage); UD caches them for this page.
+let UD={};const UK={evveh:'vehicles',evtrips:'trips'};
+const uld=(k,d)=>guest()||UD[k]==null?d:UD[k];
+function usv(k,v){if(guest())return;UD[k]=v;fetch('/api/data/'+UK[k],{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({list:v})}).then(rj).catch(e=>saveFail(e))}
+function saveFail(e){$('#st').innerHTML='<span class="er">Could not save: '+esc(e.message)+'</span>';if(/session/i.test(e.message)){USER=null;$('#lerr').textContent='Your session ended. Sign in again.';$('#login').hidden=false}}
+async function loadUD(){UD={};for(const k in UK){const j=await rj(await fetch('/api/data/'+UK[k]));UD[k]=j.list;
+const old=ld('evu:'+USER.provider+':'+USER.id+':'+k,null);if(!j.list.length&&Array.isArray(old)&&old.length){UD[k]=old;await jpost0('/api/data/'+UK[k],old)}}} // carry over what this browser saved before
+const jpost0=async(u,list)=>rj(await fetch(u,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({list})}));
 const loadScript=src=>new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('Could not load '+src));document.head.appendChild(s)});
 async function tryLogin(f){$('#lerr').textContent='';try{await f()}catch(e){$('#lerr').textContent=e.message||'Sign-in failed'}}
 async function loginGoogle(){if(!CFG.googleClientId)throw new Error('Google sign-in is not configured on the server.');if(!(window.google&&google.accounts))await loadScript('https://accounts.google.com/gsi/client');
 const tok=await new Promise((res,rej)=>google.accounts.oauth2.initTokenClient({client_id:CFG.googleClientId,scope:'openid profile email',callback:r=>r.access_token?res(r.access_token):rej(new Error(r.error||'Google sign-in cancelled')),error_callback:e=>rej(new Error('Google sign-in cancelled'))}).requestAccessToken());
-const j=await(await fetch('https://www.googleapis.com/oauth2/v3/userinfo',{headers:{Authorization:'Bearer '+tok}})).json();setUser({provider:'google',id:j.sub,name:j.name,email:j.email,pic:j.picture})}
+await signIn({provider:'google',token:tok})}
 async function loginFb(){if(!CFG.facebookAppId)throw new Error('Facebook sign-in is not configured on the server.');if(!window.FB)await loadScript('https://connect.facebook.net/en_US/sdk.js');FB.init({appId:CFG.facebookAppId,version:'v19.0',cookie:true});
 const r=await new Promise(res=>FB.login(res,{scope:'public_profile,email'}));if(!r.authResponse)throw new Error('Facebook sign-in cancelled');
-const j=await new Promise(res=>FB.api('/me',{fields:'id,name,email,picture.width(96)'},res));setUser({provider:'facebook',id:j.id,name:j.name,email:j.email,pic:j.picture&&j.picture.data&&j.picture.data.url})}
-function setUser(u){USER=u;if(u.provider!='guest')sv('evsession',{...u,exp:Date.now()+30*864e5});enter()}
-function signOut(){try{localStorage.removeItem('evsession')}catch(e){}location.reload()}
-function enter(){$('#login').hidden=true;document.body.classList.toggle('guest',guest());
+await signIn({provider:'facebook',token:r.authResponse.accessToken})}
+const loginGuest=()=>signIn({provider:'guest'});
+async function signIn(b){const j=await jpost('/api/login',b);USER=j.user;await enter()}
+async function signOut(){try{await fetch('/api/logout',{method:'POST'})}catch(e){}location.reload()}
+async function enter(){if(!guest())await loadUD();$('#login').hidden=true;document.body.classList.toggle('guest',guest());
 $('#who').innerHTML=(USER.pic?`<img src="${esc(USER.pic)}" alt="">`:'<i class="bi bi-person-circle"></i>')+'<span>'+esc(guest()?'Guest':USER.name)+'</span><i class="bi bi-box-arrow-right" title="Sign out"></i>';
-vs=uld('evveh',[]);if(!vs.length)vs=[DV];vi=0;rV();rT();locate(false);loadMaps().catch(e=>$('#st').textContent=e.message)}
+vs=uld('evveh',[]).slice();if(!vs.length)vs=[DV];vi=0;rV();rT();locate(false);loadMaps().catch(e=>$('#st').textContent=e.message)}
 (async function(){const d=new Date(Date.now()+36e5);d.setMinutes(0);$('#dep').value=new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,16);rW();rRows();
 $('#res').addEventListener('click',e=>{if(e.target.closest('button,input,label,a'))return;const c=e.target.closest('[data-s],[data-w]');if(c)c.dataset.s!=null?openStop(+c.dataset.s):openWp(+c.dataset.w)});
 $('#res').addEventListener('keydown',e=>{if(e.key=='Enter'&&e.target.matches('[data-s],[data-w]'))e.target.click()});
 $('#dlg').addEventListener('click',e=>{if(e.target.id=='dlg')e.target.close()});
 try{CFG=await(await fetch('/api/public-config')).json()}catch(e){$('#lerr').textContent='Cannot reach the server.'}
-const u=ld('evsession',null);if(u&&u.exp>Date.now()){USER=u;enter()}})();
+try{localStorage.removeItem('evsession')}catch(e){} // sessions are now a 1-day server cookie
+try{const j=await rj(await fetch('/api/session'));if(j.user){USER=j.user;await enter()}}catch(e){USER=null;$('#lerr').textContent='Could not restore your session: '+e.message}})();

@@ -12,8 +12,11 @@
 <section class="tab on" id="t-route">
 <h2><i class="bi bi-signpost-split"></i> Route</h2><div id="wps"></div>
 <div class="bar"><button onclick="addVia()"><i class="bi bi-plus-lg"></i> Add stop</button></div>
-<div class="g"><div><label><i class="bi bi-calendar-event"></i> Departure</label><input type="datetime-local" id="dep" data-k="dep"></div>
-<div><label><i class="bi bi-battery-half"></i> Start battery (%)</label><input type="number" id="s0" data-k="s0" value="90"></div></div>
+<div class="g"><div><label><i class="bi bi-calendar-event"></i> Departure</label><input type="datetime-local" id="dep" data-k="dep"></div></div>
+<h2><i class="bi bi-battery-half"></i> Battery</h2>
+<div class="g g3"><div><label>Start battery (%)</label><input type="number" id="s0" data-k="s0" value="90" min="1" max="100"></div>
+<div><label>Min left at chargers (%)</label><input type="number" data-k="amin" value="10" min="0" max="100"></div>
+<div><label>Min left at destination (%)</label><input type="number" data-k="dmin" value="10" min="0" max="100"></div></div>
 <div class="bar"><button class="p" id="go" onclick="busy(this,plan)" data-busy="Planning trip…"><i class="bi bi-lightning-charge-fill"></i> Plan trip</button></div>
 <div id="st" class="mu"></div><div id="res"></div>
 </section>
@@ -35,8 +38,6 @@
 <section class="tab" id="t-opt">
 <h2><i class="bi bi-sliders"></i> Planning</h2><div class="g">
 <div><label>Mode</label><select data-k="mode"><option value="f">Fastest</option><option value="m">Fewest stops</option></select></div>
-<div><label>Min battery at chargers (%)</label><input type="number" data-k="amin" value="10"></div>
-<div><label>Min battery at destination (%)</label><input type="number" data-k="dmin" value="10"></div>
 <div><label>Charge limit, fastest (%)</label><input type="number" data-k="cap" value="100"></div>
 <div><label>Charge limit, fewest stops (%)</label><input type="number" data-k="capm" value="100"></div>
 <div><label>Max cruising speed (km/h)</label><input type="number" data-k="maxs" value="110"></div>
@@ -61,8 +62,8 @@
 <i class="bi bi-lightning-charge-fill big"></i><h1>EV Smart Planner</h1><p class="mu">Plan EV trips with charging stops, traffic and cost.</p>
 <button class="sso" onclick="busy(this,()=>tryLogin(loginGoogle))" data-busy="Signing in…"><i class="bi bi-google"></i> Continue with Google</button>
 <button class="sso" onclick="busy(this,()=>tryLogin(loginFb))" data-busy="Signing in…"><i class="bi bi-facebook"></i> Continue with Facebook</button>
-<button class="sso" onclick="setUser({provider:'guest',id:'guest',name:'Guest'})"><i class="bi bi-person"></i> Continue as guest</button>
-<p id="lerr" class="er"></p><p class="mu">Guests can plan trips but cannot save trips or vehicle profiles.</p>
+<button class="sso" onclick="busy(this,()=>tryLogin(loginGuest))" data-busy="Starting…"><i class="bi bi-person"></i> Continue as guest</button>
+<p id="lerr" class="er"></p><p class="mu">You stay signed in for 1 day or until you sign out. Guests can plan trips but cannot save trips or vehicle profiles.</p>
 </div></div>
 <dialog id="dlg"><div class="dc"></div><button class="close" aria-label="Close" onclick="this.closest('dialog').close()"><i class="bi bi-x-lg"></i></button></dialog>
 <script src="js/app.js"></script>
