@@ -121,7 +121,8 @@ async function plan(){const o=getF();$('#res').innerHTML='';try{
 if(wps.some(w=>!w))throw new Error('Choose a start, destination and every stop: search a place or pick it on the map.');
 const v=vs[vi];$('#st').textContent='Getting route and traffic…';await loadMaps();
 const rt=await getRoute(o);ST={rt,M:buildModel(rt,o,v)};ST.M.dm=rt.dm;$('#st').textContent='Loading chargers…';ST.C=await fetchChargers(ST.M);$('#st').textContent='';OV={};EX=new Set();PIN=new Set();
-const R0=RESTORE;RESTORE=null;if(R0){const ids=new Set(ST.C.map(c=>c.id));(R0.ex||[]).forEach(id=>ids.has(id)&&EX.add(id));(R0.pin||[]).forEach(id=>ids.has(id)&&!EX.has(id)&&PIN.add(id));Object.entries(R0.ov||{}).forEach(([id,x])=>{if(ids.has(+id))OV[id]=x})}replan()}catch(e){$('#st').innerHTML='<span class="er">'+esc(e.message)+'</span>'}}
+const R0=RESTORE;RESTORE=null;if(R0){const ids=new Set(ST.C.map(c=>c.id));(R0.ex||[]).forEach(id=>ids.has(id)&&EX.add(id));(R0.pin||[]).forEach(id=>ids.has(id)&&!EX.has(id)&&PIN.add(id));Object.entries(R0.ov||{}).forEach(([id,x])=>{if(ids.has(+id))OV[id]=x})}replan();goTop()}catch(e){$('#st').innerHTML='<span class="er">'+esc(e.message)+'</span>'}}
+function goTop(){const P=$('#panel'),g=$('#go');P.scrollTo({top:g.getBoundingClientRect().top-P.getBoundingClientRect().top+P.scrollTop-12,behavior:'smooth'})}
 function replan(){const o=getF(),v=vs[vi];ST.P=runPlan(o,v);render(o,v)}
 function toll(rt,D,o){const t=(rt.travelAdvisory||{}).tollInfo;if(t&&t.estimatedPrice){const x=t.estimatedPrice.find(p=>p.currencyCode=='IDR');if(x)return{v:+(x.units||0)+(x.nanos||0)/1e9,g:1}}return{v:D*(+o.toll||0),g:0}}
 function render(o,v){const P=ST.P,M=ST.M;
@@ -146,8 +147,12 @@ $('#res').innerHTML=h;drawMap()}
 function setOv(id,k,v){(OV[id]=OV[id]||{})[k]=v===''?undefined:+v;replan()}
 function skip(id){EX.add(id);PIN.delete(id);delete OV[id];replan()}
 function swap(o,a){EX.add(o);PIN.delete(o);delete OV[o];EX.delete(a);PIN.add(a);replan()}
-function chart(P,M,amin){const W=360,H=130,x=c=>12+c/M.D*(W-24),y=s=>H-12-s/100*(H-24),p=[[0,P.s0]];P.stops.forEach(s=>{p.push([s.c.ch,s.as]);p.push([s.c.ch,s.tgt])});p.push([M.D,P.fs]);
-return`<svg class="ch" viewBox="0 0 ${W} ${H}" role="img" aria-label="Battery level along the route"><line x1="12" x2="${W-12}" y1="${y(amin)}" y2="${y(amin)}" stroke="var(--wr)" stroke-dasharray="4 3"/><polyline fill="none" stroke="var(--ac)" stroke-width="2.5" points="${p.map(q=>x(q[0]).toFixed(1)+','+y(q[1]).toFixed(1)).join(' ')}"/><text x="14" y="12" font-size="10" fill="var(--mu)">Battery % by distance</text></svg>`}
+function chart(P,M,amin){const W=360,H=170,L=34,R=12,T=22,B=26,x=c=>L+c/M.D*(W-L-R),y=s=>H-B-s/100*(H-T-B),p=[[0,P.s0]];P.stops.forEach(s=>{p.push([s.c.ch,s.as]);p.push([s.c.ch,s.tgt])});p.push([M.D,P.fs]);
+const st=[1,2,5].flatMap(m=>[1,10,100,1000].map(e=>m*e)).find(s=>M.D/s<=6)||1000,xt=[];for(let k=0;k<=M.D+1e-9;k+=st)xt.push(k);if(M.D-xt[xt.length-1]>st*.4)xt.push(M.D);
+const tx=(a,b,t,an)=>`<text x="${a.toFixed(1)}" y="${b.toFixed(1)}" font-size="9" fill="var(--mu)" text-anchor="${an}">${t}</text>`;
+const yg=[0,25,50,75,100].map(s=>`<line x1="${L}" x2="${W-R}" y1="${y(s)}" y2="${y(s)}" stroke="var(--bd)"/>`+tx(L-4,y(s)+3,s+'%','end')).join('');
+const xg=xt.map(k=>`<line x1="${x(k).toFixed(1)}" x2="${x(k).toFixed(1)}" y1="${H-B}" y2="${H-B+4}" stroke="var(--mu)"/>`+tx(x(k),H-B+14,Math.round(k),k==0?'start':k==M.D?'end':'middle')).join('');
+return`<svg class="ch" viewBox="0 0 ${W} ${H}" role="img" aria-label="Battery level along the route">${yg}<line x1="${L}" x2="${L}" y1="${T}" y2="${H-B}" stroke="var(--mu)"/><line x1="${L}" x2="${W-R}" y1="${H-B}" y2="${H-B}" stroke="var(--mu)"/>${xg}${tx(W-R,H-2,'km','end')}<line x1="${L}" x2="${W-R}" y1="${y(amin)}" y2="${y(amin)}" stroke="var(--wr)" stroke-dasharray="4 3"/><polyline fill="none" stroke="var(--ac)" stroke-width="2.5" stroke-linejoin="round" points="${p.map(q=>x(q[0]).toFixed(1)+','+y(q[1]).toFixed(1)).join(' ')}"/><text x="${L}" y="13" font-size="10" fill="var(--mu)">Battery % by distance (km)</text></svg>`}
 const wait=ms=>new Promise(r=>setTimeout(r,ms)),guest=()=>!USER||USER.provider=='guest';
 async function busy(b,fn){if(b.disabled)return;const old=b.innerHTML;b.disabled=true;b.innerHTML='<i class="bi bi-arrow-repeat spin"></i> '+(b.dataset.busy||'Working…');try{await fn()}finally{b.disabled=false;b.innerHTML=old}}
 async function rj(r){const t=await r.text();let j;try{j=JSON.parse(t)}catch(e){throw new Error('Server returned HTTP '+r.status+' instead of data. Try again in a minute.')}if(!r.ok)throw new Error((j&&j.error&&(j.error.message||j.error))||'HTTP '+r.status);return j}
@@ -170,8 +175,8 @@ h+=`<div class="bar"><a class="bt p" target="_blank" rel="noopener" href="${esc(
 function drawMap(){if(!map)return;clearOv();const M=ST.M,path=M.pts.map(p=>({lat:p[0],lng:p[1]}));
 ov.push(new gm.Poly({map,path,strokeColor:'#1a73e8',strokeWeight:5,strokeOpacity:.85}));
 M.tr.forEach(t=>{if(t[2]<1){const a=M.cd.findIndex(c=>c>=t[0]),b=M.cd.findIndex(c=>c>=t[1]);ov.push(new gm.Poly({map,path:path.slice(a,b<0?undefined:b+1),strokeColor:t[2]<.5?'#c5221f':'#f29900',strokeWeight:6}))}});
-const dot=(p,txt,bg)=>mk(p,txt,bg);
-wps.forEach((w,i)=>dot({lat:w.lat,lng:w.lng},i==0?'A':i==wps.length-1?'B':'•','#13201b'));ST.P.stops.forEach((s,i)=>dot({lat:s.c.lat,lng:s.c.lng},i+1,'#0a7d62'));
+const dot=(p,txt,bg,fn)=>{const m=mk(p,txt,bg);m.gmpClickable=true;m.title='Tap for details';m.content.style.cursor='pointer';m.addEventListener('gmp-click',fn)};
+wps.forEach((w,i)=>dot({lat:w.lat,lng:w.lng},i==0?'A':i==wps.length-1?'B':'•','#13201b',()=>openWp(i)));ST.P.stops.forEach((s,i)=>dot({lat:s.c.lat,lng:s.c.lng},i+1,'#0a7d62',()=>openStop(i)));
 const la=path.map(p=>p.lat),lo=path.map(p=>p.lng);map.fitBounds({north:Math.max(...la),south:Math.min(...la),east:Math.max(...lo),west:Math.min(...lo)},30)}
 function openGM(){const f=w=>w.lat+','+w.lng,M=ST.M,via=wps.slice(1,-1).map((w,i)=>({ch:M.legCh[i],p:f(w)})).concat(ST.P.stops.map(s=>({ch:s.c.ch,p:s.c.lat+','+s.c.lng}))).sort((a,b)=>a.ch-b.ch).map(x=>x.p);
 const u='https://www.google.com/maps/dir/?api=1&travelmode=driving&origin='+f(wps[0])+'&destination='+f(wps[wps.length-1])+(via.length?'&waypoints='+encodeURIComponent(via.slice(0,9).join('|')):'');if(via.length>9)alert('Google Maps links accept 9 waypoints; the last '+(via.length-9)+' were left out.');window.open(u,'_blank')}

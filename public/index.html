@@ -18,6 +18,8 @@
 <h2><i class="bi bi-signpost-split"></i> Route</h2><div id="wps"></div>
 <div class="bar"><button onclick="addVia()"><i class="bi bi-plus-lg"></i> Add stop</button></div>
 <div class="g"><div><label><i class="bi bi-calendar-event"></i> Departure</label><input type="datetime-local" id="dep" data-k="dep"></div></div>
+<h2><i class="bi bi-clock-history"></i> Must stop between</h2><div id="wins"></div><div class="bar"><button onclick="addW()"><i class="bi bi-plus-lg"></i> Add time window</button></div>
+<p class="mu">Example: dinner 18:00–19:30 for 30 min. The planner picks a charger you reach inside the window and waits there if you arrive up to 30 min early.</p>
 <h2><i class="bi bi-battery-half"></i> Battery</h2>
 <div class="g g3"><div><label>Start battery (%)</label><input type="number" id="s0" data-k="s0" value="90" min="1" max="100"></div>
 <div><label>Min left at chargers (%)</label><input type="number" data-k="amin" value="10" min="0" max="100"></div>
@@ -51,8 +53,6 @@
 <div><label>Toll fallback (IDR/km)</label><input type="number" data-k="toll" value="1000"></div></div>
 <label style="margin-top:10px"><i class="bi bi-plug-fill"></i> Connectors</label>
 <label><input type="checkbox" data-k="CCS2" checked> CCS2</label><label><input type="checkbox" data-k="CHAdeMO" checked> CHAdeMO</label><label><input type="checkbox" data-k="Type2"> Type 2 (AC)</label>
-<h2><i class="bi bi-clock-history"></i> Must stop between</h2><div id="wins"></div><div class="bar"><button onclick="addW()"><i class="bi bi-plus-lg"></i> Add time window</button></div>
-<p class="mu">Example: dinner 18:00–19:30 for 30 min. The planner picks a charger you reach inside the window and waits there if you arrive up to 30 min early.</p>
 </section>
 
 <section class="tab" id="t-trips">
