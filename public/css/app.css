@@ -40,7 +40,7 @@ gmp-place-autocomplete{width:100%}
 .stop.pt{border-left-color:var(--mu)}
 svg.ch{width:100%;height:auto;background:var(--cd);border:1px solid var(--bd);border-radius:8px}
 .k{border:1px solid var(--bd);background:var(--cd);border-radius:8px;padding:8px 10px;margin-bottom:6px;display:flex;gap:8px;align-items:center}.k span{flex:1}
-.w{display:grid;grid-template-columns:1.2fr 1fr 1fr .8fr 36px;gap:6px;margin-bottom:6px}
+.w{display:grid;grid-template-columns:1fr 1fr 64px 40px;gap:6px;margin-bottom:10px}.w>input:first-child{grid-column:1/-1}
 
 /* icons, header, login, dialog, loading */
 button i,label i,h2 i,h3 i{margin-right:4px}
