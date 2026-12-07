@@ -2,9 +2,16 @@
 // Serves ./public and proxies Google Routes, Google Places and Open Charge Map,
 // so secret API keys stay in config.json on the server and never reach the browser.
 const http = require('http'), fs = require('fs'), path = require('path');
+// Config: config.json if present, then environment variables override it (used on Render and other hosts).
 const CF = process.env.EV_CONFIG || path.join(__dirname, 'config.json');
-const C = JSON.parse(fs.readFileSync(CF, 'utf8'));
-try { if (process.platform !== 'win32' && (fs.statSync(CF).mode & 0o077)) console.warn('WARNING: ' + CF + ' is readable by other users. Run: chmod 600 config.json'); } catch (e) {}
+const C = fs.existsSync(CF) ? JSON.parse(fs.readFileSync(CF, 'utf8')) : {};
+try { if (fs.existsSync(CF) && process.platform !== 'win32' && (fs.statSync(CF).mode & 0o077)) console.warn('WARNING: ' + CF + ' is readable by other users. Run: chmod 600 config.json'); } catch (e) {}
+const ENV = { googleServerKey: 'GOOGLE_SERVER_KEY', googleMapsBrowserKey: 'GOOGLE_MAPS_BROWSER_KEY', openChargeMapKey: 'OPEN_CHARGE_MAP_KEY', googleOAuthClientId: 'GOOGLE_OAUTH_CLIENT_ID', facebookAppId: 'FACEBOOK_APP_ID', rateLimitPerMinute: 'RATE_LIMIT_PER_MINUTE' };
+for (const [k, e] of Object.entries(ENV)) if (process.env[e]) C[k] = process.env[e];
+if (process.env.PORT) { C.port = Number(process.env.PORT); C.host = process.env.HOST || '0.0.0.0'; } // hosted: listen on all interfaces
+const TRUST_PROXY = process.env.TRUST_PROXY === '1'; // behind Render's proxy, use the client IP it appends
+const clientIp = req => { const x = TRUST_PROXY && req.headers['x-forwarded-for']; return x ? x.split(',').pop().trim() : req.socket.remoteAddress; };
+if (!C.googleServerKey || !C.openChargeMapKey) console.warn('WARNING: googleServerKey / openChargeMapKey not set (config.json or GOOGLE_SERVER_KEY / OPEN_CHARGE_MAP_KEY).');
 const PUB = path.join(__dirname, 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain' };
 const FM_ROUTE = 'routes.duration,routes.staticDuration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.legs.distanceMeters,routes.legs.steps.distanceMeters,routes.legs.steps.staticDuration,routes.travelAdvisory.tollInfo,routes.travelAdvisory.speedReadingIntervals';
@@ -60,7 +67,7 @@ http.createServer(async (req, res) => {
   try {
     const u = new URL(req.url, 'http://localhost'), p = decodeURIComponent(u.pathname);
     if (p.startsWith('/api/')) {
-      if (limited(req.socket.remoteAddress)) return send(res, 429, { error: 'Too many requests' });
+      if (limited(clientIp(req))) return send(res, 429, { error: 'Too many requests' });
       return await api(req, res, p, u);
     }
     const f = path.normalize(path.join(PUB, p === '/' ? 'index.html' : p)); // static files only from ./public

@@ -1,0 +1,9 @@
+{
+  "name": "ev-smart-planner",
+  "version": "1.0.0",
+  "private": true,
+  "description": "EV trip planner with charging stops",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" }
+}
