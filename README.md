@@ -10,7 +10,8 @@ Signed-in users' vehicle profiles and saved trips are stored on the server, so t
 
 ## Storage
 
-Set `DATABASE_URL` to a Postgres connection string to keep saved vehicles and trips permanently. A free [Neon](https://neon.com) database works: it does not pause or delete projects for inactivity.
+Set `DATABASE_URL` to a Postgres connection string to keep saved vehicles and trips permanently. This app uses a free [Neon](https://neon.com) database (linked in `.neon` and `neon.ts`); use the pooled connection string (host ends in `-pooler`). Neon does not pause or delete projects for inactivity.
+Locally: `neon login`, then `neon deploy` writes the connection strings to `.env.local` (gitignored). Start with `node --env-file=.env.local server.js`.
 The app creates its one table (`kv`) on start. Without `DATABASE_URL`, data goes to `data/store.json`, which is fine locally but is wiped on every redeploy or restart on Render's free plan.
 Optional `SESSION_SECRET` signs session cookies; without it the app generates one and keeps it in storage.
 

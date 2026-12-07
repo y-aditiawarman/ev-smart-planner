@@ -1,5 +1,6 @@
 // Durable per-user storage and signed sessions.
-// With DATABASE_URL (any Postgres, e.g. a free Neon database) data survives restarts and redeploys.
+// With DATABASE_URL (any Postgres; this app uses Neon, pooled "-pooler" string) data survives restarts and redeploys.
+// A long-running Node server, so node-postgres with a small reused Pool, as the Neon skill recommends for servers.
 // Without it, data goes to ./data/store.json, which is fine locally but is wiped on Render's free tier.
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const DB_URL = process.env.DATABASE_URL || '';
@@ -14,7 +15,7 @@ function init() {
   if (!DB_URL) { console.warn('WARNING: DATABASE_URL not set. Saved vehicles and trips go to ./data/store.json, which is lost on redeploy on Render free.'); return ready = Promise.resolve(); }
   const { Pool } = require('pg');
   const local = /@(localhost|127\.0\.0\.1)[:/]/.test(DB_URL) || /host=\/|sslmode=disable/.test(DB_URL);
-  pool = new Pool({ connectionString: DB_URL, max: 3, idleTimeoutMillis: 30000, ssl: local ? false : { rejectUnauthorized: false } });
+  pool = new Pool({ connectionString: DB_URL, max: 3, idleTimeoutMillis: 30000, ssl: local ? false : true }); // Neon and other hosted Postgres: verified TLS
   pool.on('error', e => console.error('Postgres', e.message));
   return ready = pool.query('CREATE TABLE IF NOT EXISTS kv (k text PRIMARY KEY, v jsonb NOT NULL, updated timestamptz NOT NULL DEFAULT now())')
     .then(() => console.log('Storage: Postgres'))
