@@ -10,16 +10,52 @@ const DV={n:'Example EV 60 kWh',bat:60,rng:400,avg:15,dc:100,ac:11,tbl:[[60,12],
 $$('#nav button').forEach(b=>b.onclick=()=>{$$('#nav button').forEach(x=>x.classList.toggle('on',x==b));$$('.tab').forEach(t=>t.classList.toggle('on',t.id=='t-'+b.dataset.t))});
 
 /* ---------- Google Maps loading and place search ---------- */
+let PICK=null,ME=null,LOCST='';
 function loadMaps(){if(mapP)return mapP;
 mapP=new Promise((res,rej)=>{window.__gm=res;const s=document.createElement('script');s.src='https://maps.googleapis.com/maps/api/js?key='+encodeURIComponent(CFG.mapsKey)+'&v=weekly&loading=async&callback=__gm';s.onerror=()=>rej(new Error('Google Maps failed to load'));document.head.appendChild(s)})
-.then(async()=>{const m=await google.maps.importLibrary('maps'),p=await google.maps.importLibrary('places'),k=await google.maps.importLibrary('marker');gm={Map:m.Map,Poly:m.Polyline,AM:k.AdvancedMarkerElement,PAE:p.PlaceAutocompleteElement};map=new gm.Map($('#map'),{center:{lat:-2.5,lng:118},zoom:5,mapId:'DEMO_MAP_ID',disableDefaultUI:true,zoomControl:true,gestureHandling:'greedy'});rRows()});
+.then(async()=>{const m=await google.maps.importLibrary('maps'),k=await google.maps.importLibrary('marker');gm={Map:m.Map,Poly:m.Polyline,AM:k.AdvancedMarkerElement};map=new gm.Map($('#map'),{center:ME||{lat:-2.5,lng:118},zoom:ME?12:5,mapId:'DEMO_MAP_ID',disableDefaultUI:true,zoomControl:true,gestureHandling:'greedy',clickableIcons:true});
+map.addListener('click',e=>{if(PICK==null)return;if(e.placeId&&e.stop)e.stop();setFromMap(PICK,e.latLng.lat(),e.latLng.lng(),e.placeId)});drawPts()});
 return mapP}
+const lbl=i=>i==0?'Start':i==wps.length-1?'Destination':'Stop '+i;
+const tok=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2,12);
+const bias=()=>ME?{lat:ME.lat,lng:ME.lng}:map&&map.getZoom()>=8?{lat:map.getCenter().lat(),lng:map.getCenter().lng()}:{};
+const placeName=p=>p&&p.displayName&&p.displayName.text;
+async function getPoint(id,sess){const j=await(await fetch('/api/places/point?id='+encodeURIComponent(id)+(sess?'&session='+encodeURIComponent(sess):''))).json();if(!j.place||!j.place.location)throw new Error('Place has no location');return j.place}
 function rRows(){const box=$('#wps');box.innerHTML='';wps.forEach((w,i)=>{const r=document.createElement('div');r.className='row';
-r.innerHTML=`<span class="tag">${i==0?'Start':i==wps.length-1?'Destination':'Via '+i}</span><div class="acw"></div><button aria-label="Remove" ${wps.length>2?'':'disabled'}>×</button><small>${w?esc(w.n):''}</small>`;
-r.querySelector('button').onclick=()=>{wps.splice(i,1);rRows()};
-if(gm.PAE){const ac=new gm.PAE({}),pick=async e=>{const p=e.placePrediction?e.placePrediction.toPlace():e.place;await p.fetchFields({fields:['displayName','location']});wps[i]={id:p.id,n:p.displayName,lat:p.location.lat(),lng:p.location.lng()};r.querySelector('small').textContent=wps[i].n};ac.addEventListener('gmp-select',pick);ac.addEventListener('gmp-placeselect',pick);r.querySelector('.acw').appendChild(ac)}
-box.appendChild(r)})}
-function addVia(){wps.splice(wps.length-1,0,null);rRows()}
+r.innerHTML=`<span class="tag">${lbl(i)}</span><div class="acw"><input type="search" enterkeyhint="search" autocomplete="off" aria-label="${lbl(i)}" placeholder="${i==0?'Search start or use your location':'Search a place'}" value="${w?esc(w.n):''}"><ul class="sug" role="listbox" hidden></ul></div>
+<div class="rb">${i==0?'<button class="me" aria-label="Use my location" title="Use my location"><i class="bi bi-crosshair"></i></button>':''}<button class="pk${PICK===i?' on':''}" aria-label="Pick on map" title="Pick on map"><i class="bi bi-geo-alt"></i></button><button class="rm" aria-label="Remove" title="Remove" ${wps.length>2?'':'disabled'}><i class="bi bi-x-lg"></i></button></div>${i==0&&LOCST?`<small class="mu">${esc(LOCST)}</small>`:''}`;
+r.querySelector('.rm').onclick=()=>{wps.splice(i,1);if(PICK!=null)stopPick();changed()};
+r.querySelector('.pk').onclick=()=>startPick(i);
+if(i==0)r.querySelector('.me').onclick=()=>locate(true);
+ac(r.querySelector('input'),r.querySelector('.sug'),i);box.appendChild(r)})}
+function ac(inp,ul,i){let t,sess=null,items=[],sel=-1,seq=0;
+const close=()=>{ul.hidden=true;sel=-1};
+const show=()=>{ul.innerHTML=items.length?items.map((x,k)=>`<li role="option" data-k="${k}"${k==sel?' class="on" aria-selected="true"':''}><i class="bi bi-geo-alt"></i><span><b>${esc(x.main)}</b><small>${esc(x.sec)}</small></span></li>`).join(''):'<li class="none">No places found</li>';ul.hidden=false};
+const choose=async x=>{close();clearTimeout(t);seq++;inp.value=x.main;const s=sess;sess=null;
+try{const p=await getPoint(x.id,s);setWp(i,{id:p.id,n:placeName(p)||x.main,lat:p.location.latitude,lng:p.location.longitude})}catch(e){inp.value=wps[i]?wps[i].n:'';$('#st').innerHTML='<span class="er">Could not load that place. Try again.</span>'}};
+inp.addEventListener('input',()=>{clearTimeout(t);const q=inp.value.trim();if(q.length<2){items=[];seq++;close();return}
+t=setTimeout(async()=>{sess=sess||tok();const n=++seq;try{const j=await jpost('/api/places/autocomplete',{q,session:sess,...bias()});if(n!=seq)return;items=j.list||[];sel=-1;show()}catch(e){if(n==seq){items=[];ul.innerHTML='<li class="none">Search failed. Try again.</li>';ul.hidden=false}}},250)});
+inp.addEventListener('keydown',e=>{if(ul.hidden||!items.length){if(e.key=='Escape')close();return}
+if(e.key=='ArrowDown'||e.key=='ArrowUp'){e.preventDefault();sel=(sel+(e.key=='ArrowDown'?1:items.length-1))%items.length;show()}else if(e.key=='Enter'){e.preventDefault();choose(items[Math.max(sel,0)])}else if(e.key=='Escape')close()});
+ul.addEventListener('pointerdown',e=>{const li=e.target.closest('li[data-k]');if(li){e.preventDefault();choose(items[+li.dataset.k])}});
+inp.addEventListener('focus',()=>inp.select());
+inp.addEventListener('blur',()=>setTimeout(()=>{close();if(wps[i]&&document.activeElement!=inp)inp.value=wps[i].n},200))}
+function setWp(i,w){wps[i]=w;if(i==0)LOCST='';changed()}
+function changed(){$('#res').innerHTML='';$('#st').textContent='';ST={};rRows();drawPts()}
+function addVia(){wps.splice(wps.length-1,0,null);rRows();const r=$$('#wps .row')[wps.length-2];if(r)r.querySelector('input').focus()}
+function startPick(i){if(PICK===i)return stopPick();PICK=i;rRows();$('#pickbar').hidden=false;$('#pickbar span').textContent='Tap the map to set '+lbl(i).toLowerCase()+'.';document.body.classList.add('picking');loadMaps().catch(e=>$('#st').textContent=e.message);$('#map').scrollIntoView({block:'nearest'})}
+function stopPick(){PICK=null;$('#pickbar').hidden=true;document.body.classList.remove('picking');rRows()}
+async function setFromMap(i,lat,lng,pid){PICK=null;$('#pickbar').hidden=true;document.body.classList.remove('picking');const w={id:null,n:'Pinned point '+lat.toFixed(5)+', '+lng.toFixed(5),lat,lng};setWp(i,w);
+try{let p,near=false;if(pid){p=await getPoint(pid)}else{p=(await(await fetch(`/api/places/at?lat=${lat}&lng=${lng}`)).json()).place;near=true}
+if(p&&placeName(p)&&wps[i]===w){w.id=p.id;w.n=(near?'Near ':'')+placeName(p);if(!near&&p.location){w.lat=p.location.latitude;w.lng=p.location.longitude}changed()}}catch(e){}}
+function locate(manual){if(!navigator.geolocation){LOCST='Location is not available here. Search the start or pick it on the map.';rRows();return}
+if(manual||!wps[0]){LOCST='Finding your location…';rRows()}
+navigator.geolocation.getCurrentPosition(p=>{ME={lat:p.coords.latitude,lng:p.coords.longitude};LOCST='';if(manual||!wps[0])setWp(0,{id:null,n:'My location',lat:ME.lat,lng:ME.lng,me:1});else rRows()},
+e=>{LOCST=(e.code==1?'Location permission is off.':'Could not get your location.')+' Search the start or pick it on the map.';if(manual||!wps[0])rRows()},{enableHighAccuracy:true,timeout:12000,maximumAge:120000})}
+function mk(p,txt,bg,drag){const d=document.createElement('div');d.textContent=txt;d.style.cssText='background:'+bg+';color:#fff;border-radius:50%;min-width:22px;height:22px;display:grid;place-items:center;font:700 12px system-ui;border:2px solid #fff;box-shadow:0 1px 3px #0006';const m=new gm.AM({map,position:p,content:d,gmpDraggable:!!drag});ov.push(m);return m}
+const clearOv=()=>{ov.forEach(o=>o.setMap?o.setMap(null):o.map=null);ov=[]};
+function drawPts(){if(!map)return;clearOv();const pts=[];wps.forEach((w,i)=>{if(!w)return;pts.push(w);const m=mk({lat:w.lat,lng:w.lng},i==0?'A':i==wps.length-1?'B':String(i),i==0?'#0a7d62':'#13201b',1);m.addListener('dragend',e=>{const q=e.latLng||m.position;setFromMap(i,typeof q.lat=='function'?q.lat():q.lat,typeof q.lng=='function'?q.lng():q.lng)})});
+if(pts.length==1){map.setCenter(pts[0]);if(map.getZoom()<12)map.setZoom(13)}else if(pts.length>1){const la=pts.map(p=>p.lat),lo=pts.map(p=>p.lng);map.fitBounds({north:Math.max(...la),south:Math.min(...la),east:Math.max(...lo),west:Math.min(...lo)},40)}}
 
 /* ---------- vehicles, windows, keys ---------- */
 function rV(){$('#vsel').innerHTML=vs.map((v,i)=>`<option value="${i}"${i==vi?' selected':''}>${esc(v.n)}</option>`).join('');const v=vs[vi];$('#vn').value=v.n;$('#vb').value=v.bat;$('#vr').value=v.rng;$('#va').value=v.avg;$('#vd').value=v.dc;$('#vac').value=v.ac;$('#vt').value=v.tbl.map(r=>r.join('=')).join('\n')}
@@ -81,7 +117,7 @@ const un=W.filter((w,i)=>!(F.mask>>i&1)&&w.f<F.a).length;return{stops,fin:F.a,fs
 
 /* ---------- main flow ---------- */
 async function plan(){const o=getF();$('#res').innerHTML='';try{
-if(wps.some(w=>!w))throw new Error('Choose a start, destination and every via point using the search boxes.');
+if(wps.some(w=>!w))throw new Error('Choose a start, destination and every stop: search a place or pick it on the map.');
 const v=vs[vi];$('#st').textContent='Getting route and traffic…';await loadMaps();
 const rt=await getRoute(o);ST={rt,M:buildModel(rt,o,v)};ST.M.dm=rt.dm;$('#st').textContent='Loading chargers…';ST.C=await fetchChargers(ST.M);$('#st').textContent='';OV={};EX=new Set();PIN=new Set();replan()}catch(e){$('#st').innerHTML='<span class="er">'+esc(e.message)+'</span>'}}
 function replan(){const o=getF(),v=vs[vi];ST.P=runPlan(o,v);render(o,v)}
@@ -101,7 +137,7 @@ const sc=(s,i)=>{const c=s.c,x=OV[c.id]||{};return{ch:c.ch,h:`<div class="stop" 
 ${s.alts.length?'<p class="mu">'+I('arrow-left-right','If skipped, switch to:')+'</p><div class="alts">'+s.alts.map(a=>`<button class="alt" onclick="swap(${c.id},${a.c.id})">${I('ev-station',esc(a.c.n))}<small>km ${Math.round(a.c.ch)} · ${a.c.kw} kW · ${a.soc.toFixed(0)}%</small></button>`).join('')+'</div>':''}
 <div class="g"><div><label>Min arrival (%)</label><input type="number" placeholder="${o.amin}" value="${x.a!=null?x.a:''}" onchange="setOv(${c.id},'a',this.value)"></div><div><label>Charge to (%)</label><input type="number" placeholder="${s.tgt.toFixed(0)} auto" value="${x.to!=null?x.to:''}" onchange="setOv(${c.id},'to',this.value)"></div></div>
 <div class="bar"><button onclick="busy(this,()=>avail(${i}))" data-busy="Checking…">${I('activity','Live availability')}</button><button onclick="skip(${c.id})">${I('skip-forward-fill','Skip')}</button></div><p class="mu" id="av${i}">Tap the card for details and photos.</p></div>`}};
-const mid=[...wps.slice(1,-1).map((w,i)=>({ch:M.legCh[i],h:pt(i+1,'signpost-split',fm(T(M.legCh[i]))+' Via '+esc(w.n),'Tap for details and photos')})),...P.stops.map(sc)].sort((a,b)=>a.ch-b.ch);
+const mid=[...wps.slice(1,-1).map((w,i)=>({ch:M.legCh[i],h:pt(i+1,'signpost-split',fm(T(M.legCh[i]))+' Stop: '+esc(w.n),'Tap for details and photos')})),...P.stops.map(sc)].sort((a,b)=>a.ch-b.ch);
 h+=pt(0,'geo-alt-fill',fm(M.dm)+' Depart '+esc(wps[0].n),'Battery '+P.s0+'%')+mid.map(x=>x.h).join('')+pt(end,'flag-fill',fm(P.fin)+' Arrive '+esc(wps[end].n),'Battery '+P.fs.toFixed(0)+'%');
 if(EX.size)h+=`<button onclick="EX.clear();replan()">${I('arrow-counterclockwise','Restore '+EX.size+' skipped charger(s)')}</button>`;
 $('#res').innerHTML=h;drawMap()}
@@ -116,9 +152,9 @@ async function jpost(u,b){const r=await fetch(u,{method:'POST',headers:{'Content
 async function nearby(c){const k=c.lat+','+c.lng;if(GC[k]===undefined)GC[k]=(await jpost('/api/places/nearby',{lat:c.lat,lng:c.lng})).place||null;return GC[k]}
 const evSum=p=>{let a=0,n=0,x=0;((p&&p.evChargeOptions&&p.evChargeOptions.connectorAggregation)||[]).forEach(c=>{n+=c.count||0;a+=c.availableCount||0;x+=c.outOfServiceCount||0});return n?{a,n,x}:null};
 async function avail(i){const s=ST.P.stops[i],el=$('#av'+i);try{delete GC[s.c.lat+','+s.c.lng];const p=await nearby(s.c),e=evSum(p);el.innerHTML=e?`<i class="bi bi-check-circle-fill ok"></i> ${esc(p.displayName.text)}: ${e.a} of ${e.n} connectors available`+(e.x?`, ${e.x} out of service`:''):'No live availability data for this site.'}catch(err){el.textContent='Availability check failed.'}}
-const openStop=i=>{const s=ST.P.stops[i];showDetail({title:s.c.n,lat:s.c.lat,lng:s.c.lng,s})},openWp=i=>showDetail({title:wps[i].n,lat:wps[i].lat,lng:wps[i].lng,pid:wps[i].id});
+const openStop=i=>{const s=ST.P.stops[i];showDetail({title:s.c.n,lat:s.c.lat,lng:s.c.lng,s})},openWp=i=>showDetail({title:wps[i].n,lat:wps[i].lat,lng:wps[i].lng,pid:wps[i].id,wp:1});
 async function showDetail(t){const d=$('#dlg'),b=d.querySelector('.dc');b.innerHTML=`<h3>${esc(t.title)}</h3><p class="mu"><i class="bi bi-arrow-repeat spin"></i> Loading from Google Maps…</p>`;if(!d.open)d.showModal();
-let p=null;try{p=t.pid?(await (await fetch('/api/places/details?id='+encodeURIComponent(t.pid))).json()).place:await nearby(t)}catch(e){}
+let p=null;try{p=t.pid?(await (await fetch('/api/places/details?id='+encodeURIComponent(t.pid))).json()).place:t.wp?null:await nearby(t)}catch(e){}
 const I=(i,x)=>`<i class="bi bi-${i}"></i>${x}`,ph=(p&&p.photos||[]).slice(0,8);let h=`<h3>${esc(t.title)}</h3>`;
 h+=ph.length?'<div class="ph">'+ph.map(x=>`<figure><img loading="lazy" alt="" src="/api/places/photo?w=640&name=${encodeURIComponent(x.name)}"><figcaption>${esc((x.authorAttributions&&x.authorAttributions[0]||{}).displayName||'')}</figcaption></figure>`).join('')+'</div>':`<p class="mu">${I('image','No photos available from Google Maps.')}</p>`;
 if(p){if(p.rating)h+=`<p>${I('star-fill',p.rating.toFixed(1))} <span class="mu">(${p.userRatingCount||0} reviews)</span></p>`;if(p.formattedAddress)h+=`<p>${I('geo-alt',esc(p.formattedAddress))}</p>`;
@@ -128,10 +164,10 @@ const e=evSum(p);if(e)h+=`<p>${I('plug-fill',e.a+' of '+e.n+' connectors availab
 else h+=`<p class="mu">${I('info-circle','Google Maps has no extra details for this point.')}</p>`;
 if(t.s){const c=t.s.c;h+=`<p>${I('ev-station-fill',esc(c.op||'Charger')+' · '+c.kw+' kW '+c.t+' · '+c.k+' connectors')}</p><p>${I('battery-half','Arrive '+t.s.as.toFixed(0)+'% → charge to '+t.s.tgt.toFixed(0)+'% · '+fd(t.s.dwell)+' · '+t.s.kwh.toFixed(0)+' kWh · '+idr(t.s.kwh*(+getF().price)))}</p>`}
 h+=`<div class="bar"><a class="bt p" target="_blank" rel="noopener" href="${esc((p&&p.googleMapsUri)||'https://www.google.com/maps/search/?api=1&query='+t.lat+','+t.lng)}">${I('box-arrow-up-right','Open in Google Maps')}</a></div>`;b.innerHTML=h}
-function drawMap(){if(!map)return;ov.forEach(o=>o.setMap?o.setMap(null):o.map=null);ov=[];const M=ST.M,path=M.pts.map(p=>({lat:p[0],lng:p[1]}));
+function drawMap(){if(!map)return;clearOv();const M=ST.M,path=M.pts.map(p=>({lat:p[0],lng:p[1]}));
 ov.push(new gm.Poly({map,path,strokeColor:'#1a73e8',strokeWeight:5,strokeOpacity:.85}));
 M.tr.forEach(t=>{if(t[2]<1){const a=M.cd.findIndex(c=>c>=t[0]),b=M.cd.findIndex(c=>c>=t[1]);ov.push(new gm.Poly({map,path:path.slice(a,b<0?undefined:b+1),strokeColor:t[2]<.5?'#c5221f':'#f29900',strokeWeight:6}))}});
-const dot=(p,txt,bg)=>{const d=document.createElement('div');d.textContent=txt;d.style.cssText='background:'+bg+';color:#fff;border-radius:50%;min-width:22px;height:22px;display:grid;place-items:center;font:700 12px system-ui;border:2px solid #fff';ov.push(new gm.AM({map,position:p,content:d}))};
+const dot=(p,txt,bg)=>mk(p,txt,bg);
 wps.forEach((w,i)=>dot({lat:w.lat,lng:w.lng},i==0?'A':i==wps.length-1?'B':'•','#13201b'));ST.P.stops.forEach((s,i)=>dot({lat:s.c.lat,lng:s.c.lng},i+1,'#0a7d62'));
 const la=path.map(p=>p.lat),lo=path.map(p=>p.lng);map.fitBounds({north:Math.max(...la),south:Math.min(...la),east:Math.max(...lo),west:Math.min(...lo)},30)}
 function openGM(){const f=w=>w.lat+','+w.lng,M=ST.M,via=wps.slice(1,-1).map((w,i)=>({ch:M.legCh[i],p:f(w)})).concat(ST.P.stops.map(s=>({ch:s.c.ch,p:s.c.lat+','+s.c.lng}))).sort((a,b)=>a.ch-b.ch).map(x=>x.p);
@@ -140,7 +176,7 @@ const u='https://www.google.com/maps/dir/?api=1&travelmode=driving&origin='+f(wp
 /* ---------- saved trips ---------- */
 function saveTrip(){if(guest())return;if(wps.some(w=>!w)){alert('Choose all route points first.');return}const n=$('#tn').value.trim()||wps[0].n+' → '+wps[wps.length-1].n;const t=uld('evtrips',[]);t.unshift({id:Date.now(),n,wps,wins,form:getF(),veh:vs[vi].n,ov:OV,ex:[...EX],plan:ST.P?{arr:fm(ST.P.fin),stops:ST.P.stops.length}:null});usv('evtrips',t);$('#tn').value='';rT()}
 function rT(){if(guest()){$('#trips').innerHTML='<div class="wn"><i class="bi bi-lock-fill"></i> Sign in with Google or Facebook to save trips and vehicle profiles.</div>';return}const t=uld('evtrips',[]);$('#trips').innerHTML=t.length?t.map(x=>`<div class="k"><span><b>${esc(x.n)}</b><br><small class="mu">${esc(x.wps[0].n)} → ${esc(x.wps[x.wps.length-1].n)}${x.plan?' · '+x.plan.stops+' stops, arrive '+x.plan.arr:''}</small></span><button onclick="loadTrip(${x.id})">Load</button><button aria-label="Delete" onclick="delTrip(${x.id})">×</button></div>`).join(''):'<p class="mu">No saved trips yet. Plan a trip, then save it here.</p>'}
-function loadTrip(id){const x=uld('evtrips',[]).find(t=>t.id==id);if(!x)return;wps=x.wps;wins=x.wins;setF(x.form);const i=vs.findIndex(v=>v.n==x.veh);if(i>=0)vi=i;rV();rW();rRows();document.querySelector('[data-t=route]').click();$('#st').textContent='Loaded "'+x.n+'". Press Plan trip to recalculate with current traffic.'}
+function loadTrip(id){const x=uld('evtrips',[]).find(t=>t.id==id);if(!x)return;wps=x.wps;wins=x.wins;setF(x.form);const i=vs.findIndex(v=>v.n==x.veh);if(i>=0)vi=i;rV();rW();rRows();drawPts();document.querySelector('[data-t=route]').click();$('#st').textContent='Loaded "'+x.n+'". Press Plan trip to recalculate with current traffic.'}
 function delTrip(id){usv('evtrips',uld('evtrips',[]).filter(t=>t.id!=id));rT()}
 
 /* ---------- init ---------- */
@@ -157,7 +193,7 @@ function setUser(u){USER=u;if(u.provider!='guest')sv('evsession',{...u,exp:Date.
 function signOut(){try{localStorage.removeItem('evsession')}catch(e){}location.reload()}
 function enter(){$('#login').hidden=true;document.body.classList.toggle('guest',guest());
 $('#who').innerHTML=(USER.pic?`<img src="${esc(USER.pic)}" alt="">`:'<i class="bi bi-person-circle"></i>')+'<span>'+esc(guest()?'Guest':USER.name)+'</span><i class="bi bi-box-arrow-right" title="Sign out"></i>';
-vs=uld('evveh',[]);if(!vs.length)vs=[DV];vi=0;rV();rT();loadMaps().catch(e=>$('#st').textContent=e.message)}
+vs=uld('evveh',[]);if(!vs.length)vs=[DV];vi=0;rV();rT();locate(false);loadMaps().catch(e=>$('#st').textContent=e.message)}
 (async function(){const d=new Date(Date.now()+36e5);d.setMinutes(0);$('#dep').value=new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,16);rW();rRows();
 $('#res').addEventListener('click',e=>{if(e.target.closest('button,input,label,a'))return;const c=e.target.closest('[data-s],[data-w]');if(c)c.dataset.s!=null?openStop(+c.dataset.s):openWp(+c.dataset.w)});
 $('#res').addEventListener('keydown',e=>{if(e.key=='Enter'&&e.target.matches('[data-s],[data-w]'))e.target.click()});

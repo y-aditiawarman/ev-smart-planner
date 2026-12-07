@@ -46,6 +46,31 @@ async function api(req, res, p, u) {
     const j = await r.json(), list = j.places || [];
     return send(res, r.ok ? 200 : r.status, r.ok ? { place: list.find(x => x.evChargeOptions) || list[0] || null } : j);
   }
+  if (p === '/api/places/autocomplete' && req.method === 'POST') { // search box suggestions for start, destination and stops
+    const b = await readBody(req), q = String(b.q || '').slice(0, 120).trim();
+    if (q.length < 2) return send(res, 200, { list: [] });
+    const body = { input: q, languageCode: 'id', includedRegionCodes: ['id'] };
+    if (typeof b.session === 'string' && /^[\w-]{8,64}$/.test(b.session)) body.sessionToken = b.session;
+    if (b.lat != null && b.lng != null) body.locationBias = { circle: { center: { latitude: num(b.lat), longitude: num(b.lng) }, radius: 50000 } };
+    const r = await fetch('https://places.googleapis.com/v1/places:autocomplete', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': C.googleServerKey }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!r.ok) return send(res, r.status, j);
+    return send(res, 200, { list: (j.suggestions || []).filter(x => x.placePrediction).slice(0, 6).map(({ placePrediction: x }) => ({ id: x.placeId, main: (x.structuredFormat && x.structuredFormat.mainText || x.text || {}).text || '', sec: (x.structuredFormat && x.structuredFormat.secondaryText || {}).text || '' })) });
+  }
+  if (p === '/api/places/point') { // location of a chosen suggestion
+    const id = u.searchParams.get('id') || '', s = u.searchParams.get('session') || '';
+    if (!/^[\w-]{10,200}$/.test(id)) return send(res, 400, { error: 'Bad id' });
+    const r = await fetch('https://places.googleapis.com/v1/places/' + id + (/^[\w-]{8,64}$/.test(s) ? '?sessionToken=' + s : ''), { headers: { 'X-Goog-Api-Key': C.googleServerKey, 'X-Goog-FieldMask': 'id,displayName,formattedAddress,location' } });
+    const j = await r.json();
+    return send(res, r.status, r.ok ? { place: j } : j);
+  }
+  if (p === '/api/places/at') { // name of the place nearest to a point tapped on the map
+    const lat = num(u.searchParams.get('lat')), lng = num(u.searchParams.get('lng'));
+    const r = await fetch('https://places.googleapis.com/v1/places:searchNearby', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': C.googleServerKey, 'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location' },
+      body: JSON.stringify({ maxResultCount: 1, rankPreference: 'DISTANCE', languageCode: 'id', locationRestriction: { circle: { center: { latitude: lat, longitude: lng }, radius: 150 } } }) });
+    const j = await r.json();
+    return send(res, r.ok ? 200 : r.status, r.ok ? { place: (j.places || [])[0] || null } : j);
+  }
   if (p === '/api/places/details') {
     const id = u.searchParams.get('id') || '';
     if (!/^[\w-]{10,200}$/.test(id)) return send(res, 400, { error: 'Bad id' });
