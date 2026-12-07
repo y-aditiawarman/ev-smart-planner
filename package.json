@@ -4,6 +4,17 @@
   "private": true,
   "description": "EV trip planner with charging stops",
   "main": "server.js",
-  "scripts": { "start": "node server.js" },
-  "engines": { "node": ">=18" }
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@neon/config": "^1.14.17",
+    "@neon/env": "^2.1.20"
+  }
 }

@@ -17,7 +17,7 @@ textarea{min-height:80px}
 button{border:1px solid var(--bd);background:var(--cd);padding:9px 12px;border-radius:8px}
 button.p{background:var(--ac);border-color:var(--ac);color:var(--bg);font-weight:700}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
-.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}.g.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.g3 label{min-height:2.6em}
 .bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.bar .p{flex:1}
 .row{display:grid;grid-template-columns:76px 1fr auto;gap:6px;align-items:center;margin-bottom:8px}
 .row .tag{font-size:12px;font-weight:700;color:var(--mu)}.row>small{grid-column:2/-1;font-size:12px;margin-top:-2px}
@@ -68,3 +68,4 @@ a.bt{display:inline-block;border:1px solid var(--bd);background:var(--cd);paddin
 p>i.bi,.sum span i.bi,.wn i.bi,a.bt i.bi{margin-right:6px}
 a{color:var(--ac)}a.bt{text-decoration:none}a.bt.p{color:var(--bg)}
 .sum span{display:block}
+.chain{display:block;margin-top:2px}.chain i{margin-right:3px}
