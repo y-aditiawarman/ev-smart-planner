@@ -53,8 +53,8 @@ async function api(req, res, p, u) {
     if (typeof b.session === 'string' && /^[\w-]{8,64}$/.test(b.session)) body.sessionToken = b.session;
     if (b.lat != null && b.lng != null) body.locationBias = { circle: { center: { latitude: num(b.lat), longitude: num(b.lng) }, radius: 50000 } };
     const r = await fetch('https://places.googleapis.com/v1/places:autocomplete', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': C.googleServerKey }, body: JSON.stringify(body) });
-    const j = await r.json();
-    if (!r.ok) return send(res, r.status, j);
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const m = (j.error && (j.error.status + ': ' + j.error.message)) || 'HTTP ' + r.status; console.error('Places autocomplete failed', r.status, m); return send(res, r.status, { error: { message: 'Google Places: ' + m } }); }
     return send(res, 200, { list: (j.suggestions || []).filter(x => x.placePrediction).slice(0, 6).map(({ placePrediction: x }) => ({ id: x.placeId, main: (x.structuredFormat && x.structuredFormat.mainText || x.text || {}).text || '', sec: (x.structuredFormat && x.structuredFormat.secondaryText || {}).text || '' })) });
   }
   if (p === '/api/places/point') { // location of a chosen suggestion
