@@ -1,0 +1,70 @@
+// EV Smart Planner server (Node 18+, no dependencies).
+// Serves ./public and proxies Google Routes, Google Places and Open Charge Map,
+// so secret API keys stay in config.json on the server and never reach the browser.
+const http = require('http'), fs = require('fs'), path = require('path');
+const CF = process.env.EV_CONFIG || path.join(__dirname, 'config.json');
+const C = JSON.parse(fs.readFileSync(CF, 'utf8'));
+try { if (process.platform !== 'win32' && (fs.statSync(CF).mode & 0o077)) console.warn('WARNING: ' + CF + ' is readable by other users. Run: chmod 600 config.json'); } catch (e) {}
+const PUB = path.join(__dirname, 'public');
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain' };
+const FM_ROUTE = 'routes.duration,routes.staticDuration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.legs.distanceMeters,routes.legs.steps.distanceMeters,routes.legs.steps.staticDuration,routes.travelAdvisory.tollInfo,routes.travelAdvisory.speedReadingIntervals';
+const PLACE_FIELDS = 'id,displayName,formattedAddress,rating,userRatingCount,regularOpeningHours,websiteUri,nationalPhoneNumber,googleMapsUri,photos,evChargeOptions';
+const hits = new Map();
+const limited = ip => { const n = Date.now(), a = (hits.get(ip) || []).filter(t => n - t < 6e4); a.push(n); hits.set(ip, a); return a.length > (C.rateLimitPerMinute || 120); };
+const send = (res, code, body, type = 'application/json', extra = {}) => {
+  res.writeHead(code, { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff', ...extra });
+  res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+};
+async function readBody(req) { let d = ''; for await (const c of req) { d += c; if (d.length > 1e5) throw new Error('Body too large'); } return d ? JSON.parse(d) : {}; }
+const num = v => { v = Number(v); if (!Number.isFinite(v)) throw new Error('Bad number'); return v; };
+
+async function api(req, res, p, u) {
+  if (p === '/api/public-config') // browser-safe identifiers only (the Maps key must be referrer-restricted)
+    return send(res, 200, { mapsKey: C.googleMapsBrowserKey || '', googleClientId: C.googleOAuthClientId || '', facebookAppId: C.facebookAppId || '' });
+  if (p === '/api/routes' && req.method === 'POST') {
+    const b = await readBody(req);
+    const body = { origin: b.origin, destination: b.destination, intermediates: b.intermediates, departureTime: b.departureTime, travelMode: 'DRIVE', routingPreference: 'TRAFFIC_AWARE_OPTIMAL', extraComputations: ['TRAFFIC_ON_POLYLINE', 'TOLLS'], languageCode: 'en-US' };
+    const r = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': C.googleServerKey, 'X-Goog-FieldMask': FM_ROUTE }, body: JSON.stringify(body) });
+    return send(res, r.status, await r.text());
+  }
+  if (p === '/api/ocm') {
+    const q = new URLSearchParams({ output: 'json', compact: 'true', verbose: 'false', maxresults: '80', distanceunit: 'KM', distance: '12', latitude: num(u.searchParams.get('latitude')), longitude: num(u.searchParams.get('longitude')), key: C.openChargeMapKey });
+    const r = await fetch('https://api.openchargemap.org/v3/poi?' + q);
+    return send(res, r.status, await r.text());
+  }
+  if (p === '/api/places/nearby' && req.method === 'POST') {
+    const b = await readBody(req);
+    const r = await fetch('https://places.googleapis.com/v1/places:searchNearby', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': C.googleServerKey, 'X-Goog-FieldMask': PLACE_FIELDS.split(',').map(f => 'places.' + f).join(',') },
+      body: JSON.stringify({ includedTypes: ['electric_vehicle_charging_station'], maxResultCount: 3, locationRestriction: { circle: { center: { latitude: num(b.lat), longitude: num(b.lng) }, radius: 250 } } }) });
+    const j = await r.json(), list = j.places || [];
+    return send(res, r.ok ? 200 : r.status, r.ok ? { place: list.find(x => x.evChargeOptions) || list[0] || null } : j);
+  }
+  if (p === '/api/places/details') {
+    const id = u.searchParams.get('id') || '';
+    if (!/^[\w-]{10,200}$/.test(id)) return send(res, 400, { error: 'Bad id' });
+    const r = await fetch('https://places.googleapis.com/v1/places/' + id, { headers: { 'X-Goog-Api-Key': C.googleServerKey, 'X-Goog-FieldMask': PLACE_FIELDS } });
+    const j = await r.json();
+    return send(res, r.status, r.ok ? { place: j } : j);
+  }
+  if (p === '/api/places/photo') {
+    const name = u.searchParams.get('name') || '', w = Math.min(1200, Math.max(100, parseInt(u.searchParams.get('w')) || 640));
+    if (!/^places\/[\w-]+\/photos\/[\w-]+$/.test(name)) return send(res, 400, { error: 'Bad photo name' });
+    const r = await fetch('https://places.googleapis.com/v1/' + name + '/media?maxWidthPx=' + w, { headers: { 'X-Goog-Api-Key': C.googleServerKey } });
+    if (!r.ok) return send(res, r.status, { error: 'Photo unavailable' });
+    return send(res, 200, Buffer.from(await r.arrayBuffer()), r.headers.get('content-type') || 'image/jpeg', { 'Cache-Control': 'public, max-age=86400' });
+  }
+  return send(res, 404, { error: 'Not found' });
+}
+
+http.createServer(async (req, res) => {
+  try {
+    const u = new URL(req.url, 'http://localhost'), p = decodeURIComponent(u.pathname);
+    if (p.startsWith('/api/')) {
+      if (limited(req.socket.remoteAddress)) return send(res, 429, { error: 'Too many requests' });
+      return await api(req, res, p, u);
+    }
+    const f = path.normalize(path.join(PUB, p === '/' ? 'index.html' : p)); // static files only from ./public
+    if (!f.startsWith(PUB + path.sep) || !fs.existsSync(f) || !fs.statSync(f).isFile()) return send(res, 404, 'Not found', 'text/plain');
+    return send(res, 200, fs.readFileSync(f), MIME[path.extname(f)] || 'application/octet-stream');
+  } catch (e) { console.error(e.message); send(res, 500, { error: 'Server error' }); }
+}).listen(C.port || 3000, C.host || '127.0.0.1', () => console.log('EV Smart Planner on http://' + (C.host || '127.0.0.1') + ':' + (C.port || 3000)));

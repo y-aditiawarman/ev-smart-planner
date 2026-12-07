@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>EV Smart Planner</title>
+<link rel="stylesheet" href="vendor/bootstrap-icons/bootstrap-icons.min.css">
+<link rel="stylesheet" href="css/app.css">
+</head><body class="guest">
+<header id="brand"><i class="bi bi-lightning-charge-fill"></i><b>EV Smart Planner</b><button id="who" aria-label="Account" onclick="signOut()"></button></header>
+<div id="map"></div>
+<div id="panel">
+<section class="tab on" id="t-route">
+<h2><i class="bi bi-signpost-split"></i> Route</h2><div id="wps"></div>
+<div class="bar"><button onclick="addVia()"><i class="bi bi-plus-lg"></i> Add stop</button></div>
+<div class="g"><div><label><i class="bi bi-calendar-event"></i> Departure</label><input type="datetime-local" id="dep" data-k="dep"></div>
+<div><label><i class="bi bi-battery-half"></i> Start battery (%)</label><input type="number" id="s0" data-k="s0" value="90"></div></div>
+<div class="bar"><button class="p" id="go" onclick="busy(this,plan)" data-busy="Planning trip…"><i class="bi bi-lightning-charge-fill"></i> Plan trip</button></div>
+<div id="st" class="mu"></div><div id="res"></div>
+</section>
+
+<section class="tab" id="t-car">
+<h2><i class="bi bi-car-front-fill"></i> Vehicle</h2><div class="g"><div><label>Profile</label><select id="vsel" onchange="selV()"></select></div>
+<div><label>Name</label><input id="vn"></div><div><label>Usable battery (kWh)</label><input id="vb" type="number"></div>
+<div><label>Range at 100% (km)</label><input id="vr" type="number"></div>
+<div><label>Average (kWh/100 km)</label><input id="va" type="number" step=".1"></div>
+<div><label>Max DC (kW)</label><input id="vd" type="number"></div><div><label>Max AC (kW)</label><input id="vac" type="number"></div></div>
+<label style="margin-top:10px"><i class="bi bi-speedometer2"></i> Consumption by speed, one per line: km/h=kWh/100 km</label><textarea id="vt"></textarea>
+<label style="margin-top:8px"><input type="checkbox" data-k="avg"> Use the average only (ignore the speed table)</label>
+<p class="mu guest-only"><i class="bi bi-lock-fill"></i> Guests can edit values for this session only. Sign in to save vehicle profiles.</p>
+<div class="bar"><button class="p user-only" onclick="busy(this,async()=>{saveV();await wait(500)})" data-busy="Saving…"><i class="bi bi-floppy-fill"></i> Save profile</button>
+<button class="p guest-only" onclick="busy(this,async()=>{saveV();await wait(500)})" data-busy="Applying…"><i class="bi bi-check-lg"></i> Apply for this session</button>
+<button class="user-only" onclick="newV()"><i class="bi bi-plus-lg"></i> New</button><button class="user-only" onclick="delV()"><i class="bi bi-trash3"></i> Delete</button></div>
+</section>
+
+<section class="tab" id="t-opt">
+<h2><i class="bi bi-sliders"></i> Planning</h2><div class="g">
+<div><label>Mode</label><select data-k="mode"><option value="f">Fastest</option><option value="m">Fewest stops</option></select></div>
+<div><label>Min battery at chargers (%)</label><input type="number" data-k="amin" value="10"></div>
+<div><label>Min battery at destination (%)</label><input type="number" data-k="dmin" value="10"></div>
+<div><label>Charge limit, fastest (%)</label><input type="number" data-k="cap" value="100"></div>
+<div><label>Charge limit, fewest stops (%)</label><input type="number" data-k="capm" value="100"></div>
+<div><label>Max cruising speed (km/h)</label><input type="number" data-k="maxs" value="110"></div>
+<div><label>Min charger power (kW)</label><input type="number" data-k="mkw" value="50"></div>
+<div><label>Charging price (IDR/kWh)</label><input type="number" data-k="price" value="2800"></div>
+<div><label>Toll fallback (IDR/km)</label><input type="number" data-k="toll" value="1000"></div></div>
+<label style="margin-top:10px"><i class="bi bi-plug-fill"></i> Connectors</label>
+<label><input type="checkbox" data-k="CCS2" checked> CCS2</label><label><input type="checkbox" data-k="CHAdeMO" checked> CHAdeMO</label><label><input type="checkbox" data-k="Type2"> Type 2 (AC)</label>
+<h2><i class="bi bi-clock-history"></i> Must stop between</h2><div id="wins"></div><div class="bar"><button onclick="addW()"><i class="bi bi-plus-lg"></i> Add time window</button></div>
+<p class="mu">Example: dinner 18:00–19:30 for 30 min. The planner picks a charger you reach inside the window and waits there if you arrive up to 30 min early.</p>
+</section>
+
+<section class="tab" id="t-trips">
+<h2><i class="bi bi-bookmark-star-fill"></i> Saved trips</h2>
+<div class="bar user-only"><input id="tn" placeholder="Trip name" style="flex:2"><button class="p" style="flex:1" onclick="busy(this,async()=>{await wait(500);saveTrip()})" data-busy="Saving…"><i class="bi bi-floppy-fill"></i> Save current</button></div>
+<div id="trips"></div>
+</section>
+</div>
+<nav id="nav"><button class="on" data-t="route"><i class="bi bi-signpost-split"></i>Route</button><button data-t="car"><i class="bi bi-car-front-fill"></i>Vehicle</button><button data-t="opt"><i class="bi bi-sliders"></i>Options</button><button data-t="trips"><i class="bi bi-bookmark-star-fill"></i>Trips</button></nav>
+
+<div id="login"><div class="card">
+<i class="bi bi-lightning-charge-fill big"></i><h1>EV Smart Planner</h1><p class="mu">Plan EV trips with charging stops, traffic and cost.</p>
+<button class="sso" onclick="busy(this,()=>tryLogin(loginGoogle))" data-busy="Signing in…"><i class="bi bi-google"></i> Continue with Google</button>
+<button class="sso" onclick="busy(this,()=>tryLogin(loginFb))" data-busy="Signing in…"><i class="bi bi-facebook"></i> Continue with Facebook</button>
+<button class="sso" onclick="setUser({provider:'guest',id:'guest',name:'Guest'})"><i class="bi bi-person"></i> Continue as guest</button>
+<p id="lerr" class="er"></p><p class="mu">Guests can plan trips but cannot save trips or vehicle profiles.</p>
+</div></div>
+<dialog id="dlg"><div class="dc"></div><button class="close" aria-label="Close" onclick="this.closest('dialog').close()"><i class="bi bi-x-lg"></i></button></dialog>
+<script src="js/app.js"></script>
+</body></html>
